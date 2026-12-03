@@ -1,5 +1,5 @@
 {
-  "domain": "narwal_clou",
+  "domain": "narwal_maintenance",
   "name": "Narwal - Cloud",
   "codeowners": [
     "jverret1989"
@@ -8,7 +8,7 @@
   "integration_type": "device",
   "iot_class": "cloud_polling",
   "requirements": [],
-  "version": "0.1.0",
+  "version": "0.1.1",
   "documentation": "https://github.com/jverret1989/narwal-cloud",
   "issue_tracker": "https://github.com/jverret1989/narwal-cloud/issues"
 }

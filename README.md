@@ -1,8 +1,10 @@
-# Narwal Maintenance
+# Narwal - Cloud
 
-**Early release: v0.1.0**
+**Early release: v0.1.1**
 
 Independent Home Assistant custom integration for read-only cloud consumable counters. Tested by the initial user on a Narwal Flow 2 in Home Assistant. Other models, long-running polling and recovery have not yet been verified. This is an unofficial community integration.
+
+The integration was previously named Narwal Maintenance. Its internal domain remains `narwal_maintenance` to preserve configuration and entity identifiers. Existing device and entry titles may still include Maintenance. Version 0.1.1 is a display-name and repository-metadata update; the Python code is unchanged.
 
 ## Installation
 
@@ -10,8 +12,8 @@ Independent Home Assistant custom integration for read-only cloud consumable cou
 
 1. Open HACS, then the three-dot menu and **Custom repositories**.
 2. Add this project's GitHub repository URL and choose **Integration**.
-3. Download Narwal Maintenance and restart Home Assistant.
-4. In Settings > Devices & services, add Narwal Maintenance and enter your Narwal account credentials locally. Choose your region and the login endpoint that works for your account (try `idass` first, then `app` if necessary). Select your robot if prompted.
+3. Download Narwal - Cloud and restart Home Assistant.
+4. In Settings > Devices & services, add Narwal - Cloud and enter your Narwal account credentials locally. Choose your region and the login endpoint that works for your account (try `idass` first, then `app` if necessary). Select your robot if prompted.
 
 If you already installed this component manually, keep its existing configuration entry and entity IDs. HACS downloads the same component domain. Do not delete the separate local Narwal integration.
 
@@ -19,7 +21,7 @@ If you already installed this component manually, keep its existing configuratio
 
 1. Back up Home Assistant. Extract this ZIP on your PC.
 2. Copy `custom_components/narwal_maintenance` into Home Assistant's `/config/custom_components/` using Samba or another file transfer method. Do not change `custom_components/narwal`.
-3. Restart Home Assistant. Open Settings > Devices & services > Add integration > Narwal Maintenance.
+3. Restart Home Assistant. Open Settings > Devices & services > Add integration > Narwal - Cloud.
 4. Choose your account region and login endpoint (try `idass` first, then `app` if necessary), and enter your Narwal credentials directly in Home Assistant. Choose the robot if prompted.
 5. Open the new maintenance device and look under Diagnostics. Expect four entities per timed component (28 for the seven counters in the test): life percentage, remaining hours, used hours, scheduled maintenance due.
 
