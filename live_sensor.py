@@ -38,6 +38,9 @@ class LiveSensor(SensorEntity):
         self._attr_native_unit_of_measurement = unit
         if diagnostic:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        if device_class == SensorDeviceClass.DURATION:
+            self._attr_suggested_unit_of_measurement = UnitOfTime.MINUTES
+            self._attr_suggested_display_precision = 1
         if key == 'battery_percentage':
             self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN,identifier)},manufacturer='Narwal',name=f'{coordinator.device_name} Maintenance',model='Cloud maintenance sensors',sw_version=VERSION)

@@ -1,4 +1,4 @@
-"""Optional MQTT push/status client. No cleaning commands or wake requests."""
+"""Optional MQTT status client and explicitly enabled vacuum controls."""
 from __future__ import annotations
 
 import asyncio
@@ -14,6 +14,9 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 
 from .live_protocol import TOPICS, auth_frame, base_values, decode_response, decode_status, drying_values, pb_int, pb_string
+from .const import OPTION_VACUUM_CONTROLS
+from .control_protocol import COMMANDS, command_allowed, decode_command_result
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 _LOGGER = logging.getLogger(__name__)
 BROKERS = {'us':'us-01.mqtt.narwaltech.com','eu':'eu-01.mqtt.narwaltech.com','il':'us-01.mqtt.narwaltech.com','cn':'cn-mqtt.narwaltech.com'}
@@ -57,6 +60,12 @@ class LiveStatus:
         self.status_requests = 0
         self.last_request = -POLL_SECONDS
         self.refresh_auth = False
+        self.controls_enabled = bool(entry.options.get(OPTION_VACUUM_CONTROLS, False))
+        self.control_responses = {topic + "/response" for topic in COMMANDS.values()} if self.controls_enabled else set()
+        self.control_subscriptions = set()
+        self.control_lock = asyncio.Lock()
+        self.control_pending = None
+        self.control_last_result = None
 
     def start(self):
         self.task = self.entry.async_create_background_task(self.hass, self._run(), 'narwal MQTT status')
@@ -86,6 +95,8 @@ class LiveStatus:
         self.connected = success
         self.ready = False
         self.subscriptions.clear()
+        self.control_subscriptions.clear()
+        self._cancel_control()
         self.connection_state = 'Subscribing' if success else 'Disconnected'
         if not success:
             self.last_error = 'MQTT connection rejected or lost'
@@ -95,6 +106,11 @@ class LiveStatus:
 
     def _subscribed(self, client, topic, success):
         if client is not self.client or not self.connected:
+            return
+        if topic in self.control_responses:
+            if success:
+                self.control_subscriptions.add(topic)
+            self.changed.set()
             return
         if success:
             self.subscriptions.add(topic)
@@ -112,6 +128,19 @@ class LiveStatus:
 
     def _message(self, client, topic, payload, corr):
         if client is not self.client or not self.connected or self.stop_event.is_set():
+            return
+        if self.control_pending is not None:
+            expected_topic, expected_corr, future = self.control_pending
+            if topic == expected_topic and corr == expected_corr and not future.done():
+                try:
+                    decoded = decode_response(payload) if topic == RESPONSE else decode_command_result(payload)
+                    if topic == RESPONSE and decoded.get("result_code") == 1 and decoded.get("base_status"):
+                        self._store_base(decoded["base_status"])
+                    future.set_result(decoded)
+                except (ValueError, TypeError, OverflowError, IndexError):
+                    future.set_result(None)
+                return
+        if topic in self.control_responses:
             return
         if topic == RESPONSE and (self.pending is None or corr != self.pending):
             return
@@ -134,15 +163,25 @@ class LiveStatus:
             else:
                 if not any(key not in ('field_numbers','error_entries') for key in data):
                     return
-                # Invalidate old working data if a new task supersedes drying.
-                if self.base and self.base.get('robot_task_status_fields',{}).get('1') != data.get('robot_task_status_fields',{}).get('1'):
-                    self.working, self.work_at = {}, 0.0
-                self.base, self.base_at = data, now
+                self._store_base(data)
             self.last_message = datetime.now(timezone.utc).isoformat()
             self.last_error = None
             self.notify()
         except (ValueError, TypeError, OverflowError, IndexError):
             self.decode_errors += 1
+
+    def _store_base(self, data):
+        if self.base and self.base.get("robot_task_status_fields", {}).get("1") != data.get("robot_task_status_fields", {}).get("1"):
+            self.working, self.work_at = {}, 0.0
+        self.base, self.base_at = data, time.monotonic()
+        self.last_message = datetime.now(timezone.utc).isoformat()
+        self.notify()
+
+    def _cancel_control(self):
+        if self.control_pending is not None:
+            _, _, future = self.control_pending
+            if not future.done():
+                future.set_result(None)
 
     def _make_client(self):
         account, token = self.cloud.user_uuid, self.cloud.token
@@ -158,7 +197,7 @@ class LiveStatus:
             success = not reason.is_failure
             self._dispatch(self._connection, c, success, reason.value in (134,135))
             if success:
-                for topic in (*TOPICS, RESPONSE):
+                for topic in (*TOPICS, RESPONSE, *sorted(self.control_responses)):
                     rc, mid = c.subscribe(prefix + topic, qos=1)
                     if rc == mqtt.MQTT_ERR_SUCCESS:
                         pending_subs[mid] = topic
@@ -171,7 +210,7 @@ class LiveStatus:
         def on_message(c, userdata, msg):
             if msg.topic.startswith(prefix) and len(msg.payload) <= 65536:
                 topic = msg.topic[len(prefix):]
-                if topic in (*TOPICS, RESPONSE):
+                if topic in (*TOPICS, RESPONSE, *self.control_responses):
                     corr = getattr(msg.properties,'CorrelationData',None)
                     self._dispatch(self._message,c,topic,bytes(msg.payload),bytes(corr) if corr is not None else None)
         def on_disconnect(c, userdata, flags, reason, props):
@@ -207,6 +246,64 @@ class LiveStatus:
         else:
             self.pending = None
             self.last_error = 'Status request could not be sent'
+
+    async def _exchange(self, topic):
+        """Send one request; require an exact response topic and correlation."""
+        if not self.ready or self.client is None or self.stop_event.is_set():
+            raise HomeAssistantError('Narwal MQTT is not connected.')
+        response = topic + '/response'
+        if response != RESPONSE and response not in self.control_subscriptions:
+            raise HomeAssistantError('Narwal command response subscription is not ready.')
+        correlation = pb_string(1,str(uuid.uuid4())) + pb_int(3,0) + pb_int(4,int(time.time()*1000))
+        props = Properties(PacketTypes.PUBLISH)
+        props.ResponseTopic = self.prefix + response
+        props.CorrelationData = correlation
+        future = self.loop.create_future()
+        self.control_pending = (response, correlation, future)
+        try:
+            result = self.client.publish(self.prefix+topic, auth_frame(self.cloud.user_uuid), qos=0, properties=props)
+            if result.rc != mqtt.MQTT_ERR_SUCCESS:
+                raise HomeAssistantError('Narwal request could not be sent.')
+            try:
+                decoded = await asyncio.wait_for(future, 20)
+            except asyncio.TimeoutError:
+                decoded = None
+            if decoded is None:
+                raise HomeAssistantError('No matching Narwal reply. Outcome unknown; check the robot before retrying.')
+            return decoded
+        finally:
+            self.control_pending = None
+
+    async def async_control(self, command):
+        if not self.controls_enabled or command not in COMMANDS:
+            raise ServiceValidationError('Narwal vacuum controls are not enabled.')
+        async with self.control_lock:
+            # Avoid using cached state to authorize actions. No wake or retry.
+            self.pending = None
+            before = await self._exchange(REQUEST)
+            base = before.get('base_status')
+            if before.get('result_code') != 1 or not base:
+                raise HomeAssistantError('Could not verify fresh robot status. No control command sent.')
+            allowed, reason = command_allowed(command, base)
+            if not allowed:
+                raise ServiceValidationError(reason)
+            self.control_last_result = {'command': command, 'outcome': 'pending'}
+            try:
+                reply = await self._exchange(COMMANDS[command])
+            except HomeAssistantError:
+                self.control_last_result = {'command': command, 'outcome': 'unconfirmed'}
+                raise
+            self.control_last_result = {'command': command, **reply}
+            if reply.get('result_code') != 1:
+                raise HomeAssistantError(f"Narwal rejected {command} (result {reply.get('result_code')}).")
+            # Re-read state once, but never resend a physical action.
+            await asyncio.sleep(2)
+            if self.ready and not self.stop_event.is_set():
+                try:
+                    await self._exchange(REQUEST)
+                except HomeAssistantError:
+                    self.last_error = 'Command acknowledged; status refresh failed'
+            self.notify()
 
     async def _wait(self, seconds):
         # Clearing before waiting is safe: all callbacks run on this loop.
@@ -255,7 +352,7 @@ class LiveStatus:
                         self.pending = None
                         self.last_error = 'No status reply (robot may be asleep)'
                     # Do not poll when fresh push status is already arriving.
-                    if now-self.last_request>=POLL_SECONDS and now-self.base_at>=POLL_SECONDS:
+                    if not self.control_lock.locked() and now-self.last_request>=POLL_SECONDS and now-self.base_at>=POLL_SECONDS:
                         self._request()
                     self.notify()  # expire stale entities even without messages
                     await self._wait(10)
@@ -269,6 +366,7 @@ class LiveStatus:
                 self.connected = self.ready = False
                 self.pending = None
                 self.connection_state = 'Disconnected'
+                self._cancel_control()
                 if client is not None:
                     try:
                         await self.hass.async_add_executor_job(self._close,client)
@@ -296,4 +394,6 @@ class LiveStatus:
         return {'connection':self.connection_state,'last_error':self.last_error,
                 'last_message':self.last_message,'message_counts':dict(self.message_counts),
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
-                'status_requests':self.status_requests,'values':self.values()}
+                'status_requests':self.status_requests,'values':self.values(),
+                'controls_enabled':self.controls_enabled,'command_subscriptions':sorted(self.control_subscriptions),
+                'last_control_result':self.control_last_result}

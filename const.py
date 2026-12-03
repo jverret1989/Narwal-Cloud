@@ -10,4 +10,5 @@ MAX_REFRESH_MINUTES = 1440
 OPTION_REFRESH_MINUTES = "refresh_minutes"
 
 OPTION_LIVE_STATUS = "live_status"
-VERSION = "0.3.0"
+OPTION_VACUUM_CONTROLS = "vacuum_controls"
+VERSION = "0.4.0"

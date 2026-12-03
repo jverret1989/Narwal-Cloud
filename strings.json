@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to Narwal - Cloud",
-        "description": "Use the same email, password, region and login endpoint as your successful API test. This integration only reads Narwal cloud data. Credentials are stored in Home Assistant's config entry.",
+        "description": "Connect using your Narwal account. Credentials are stored in Home Assistant. Optional vacuum controls can be enabled after setup.",
         "data": {
           "email": "Narwal account email",
           "password": "Narwal account password",
@@ -32,10 +32,11 @@
     "step": {
       "init": {
         "title": "Narwal - Cloud options",
-        "description": "Configure maintenance polling and optional MQTT live status. Live status is read-only and does not send cleaning or wake commands.",
+        "description": "Configure maintenance polling and MQTT live status. Experimental vacuum controls require live status; Start only resumes a paused cleaning task. New cleaning jobs are not supported yet.",
         "data": {
           "refresh_minutes": "Refresh interval",
-          "live_status": "Enable live MQTT status"
+          "live_status": "Enable live MQTT status",
+          "vacuum_controls": "Enable experimental vacuum controls"
         }
       }
     }

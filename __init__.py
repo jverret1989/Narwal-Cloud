@@ -4,9 +4,13 @@ from __future__ import annotations
 from homeassistant.const import Platform
 
 from .coordinator import MaintenanceCoordinator
-from .const import OPTION_LIVE_STATUS
+from .const import OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
+
+
+def platforms(entry):
+    return PLATFORMS + ([Platform.VACUUM] if entry.options.get(OPTION_LIVE_STATUS, False) and entry.options.get(OPTION_VACUUM_CONTROLS, False) else [])
 
 
 async def async_setup_entry(hass, entry):
@@ -18,14 +22,15 @@ async def async_setup_entry(hass, entry):
         from .live import LiveStatus
         coordinator.live = LiveStatus(hass, entry, coordinator)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    coordinator.platforms = platforms(entry)
+    await hass.config_entries.async_forward_entry_setups(entry, coordinator.platforms)
     if coordinator.live:
         coordinator.live.start()
     return True
 
 
 async def async_unload_entry(hass, entry):
-    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, entry.runtime_data.platforms)
     if unloaded and entry.runtime_data.live:
         await entry.runtime_data.live.stop()
     return unloaded
