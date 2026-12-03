@@ -1,7 +1,9 @@
 """Shared entity with stable cloud component identifiers."""
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.helpers.device_registry import DeviceInfo
+from __future__ import annotations
+
 from homeassistant.const import EntityCategory
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 
@@ -13,10 +15,16 @@ class MaintenanceEntity(CoordinatorEntity):
     def __init__(self, coordinator, item, suffix, label):
         super().__init__(coordinator)
         self.code = item.code
-        identifier = f'{coordinator.client.region}:{coordinator.device_id}'
-        self._attr_unique_id = f'{identifier}:{item.code}:{suffix}'
-        self._attr_name = f'{item.name} {label}'
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, identifier)}, manufacturer="Narwal", name=f"{coordinator.device_name} Maintenance")
+        identifier = f"{coordinator.client.region}:{coordinator.device_id}"
+        self._attr_unique_id = f"{identifier}:{item.code}:{suffix}"
+        self._attr_name = f"{item.name} {label}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, identifier)},
+            manufacturer="Narwal",
+            name=f"{coordinator.device_name} Maintenance",
+            model="Cloud maintenance sensors",
+            sw_version="0.2.1",
+        )
 
     @property
     def item(self):
@@ -31,7 +39,18 @@ class MaintenanceEntity(CoordinatorEntity):
         item = self.item
         if item is None:
             return None
-        return {"component_code": item.code, "used_hours": item.used_hours, "total_hours": item.total_hours, "remaining_hours": item.remaining_hours, "remaining_percent": item.remaining_percent, "reset_supported": item.reset_supported, "source": "Narwal cloud"}
+        return {
+            "component_code": item.code,
+            "used_hours": item.used_hours,
+            "total_hours": item.total_hours,
+            "remaining_hours": item.remaining_hours,
+            "remaining_percent": item.remaining_percent,
+            "reset_supported": item.reset_supported,
+            "source": "Narwal cloud",
+            "refresh_interval_minutes": self.coordinator.refresh_minutes,
+            "last_success_at": self.coordinator.last_success_at.isoformat() if self.coordinator.last_success_at else None,
+            "last_error": self.coordinator.last_error,
+        }
 
 
 def add_dynamic_entities(entry, coordinator, async_add_entities, factory):

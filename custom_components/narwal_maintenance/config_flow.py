@@ -1,11 +1,20 @@
-"""Set up Narwal Maintenance with a read-only account connection."""
+"""Set up Narwal - Cloud with a read-only account connection."""
+from __future__ import annotations
+
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .cloud import CloudClient, CloudError
-from .const import DOMAIN, REGIONS
+from .const import (
+    DEFAULT_REFRESH_MINUTES,
+    DOMAIN,
+    MAX_REFRESH_MINUTES,
+    MIN_REFRESH_MINUTES,
+    OPTION_REFRESH_MINUTES,
+    REGIONS,
+)
 
 
 class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -15,6 +24,10 @@ class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._credentials = {}
         self._devices = {}
         self._client = None
+
+    @staticmethod
+    def async_get_options_flow(config_entry):
+        return NarwalMaintenanceOptionsFlow()
 
     async def async_step_user(self, user_input=None):
         errors = {}
@@ -36,12 +49,18 @@ class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         errors["base"] = "no_counters"
                 else:
                     return await self.async_step_device()
-        schema = vol.Schema({
-            vol.Required("email"): str,
-            vol.Required("password"): selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
-            vol.Required("region", default="us"): vol.In(REGIONS),
-            vol.Required("login_host", default="idass"): vol.In(("idass", "app")),
-        })
+        schema = vol.Schema(
+            {
+                vol.Required("email"): str,
+                vol.Required(
+                    "password"
+                ): selector.TextSelector(
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                ),
+                vol.Required("region", default="us"): vol.In(REGIONS),
+                vol.Required("login_host", default="idass"): vol.In(("idass", "app")),
+            }
+        )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
     async def async_step_device(self, user_input=None):
@@ -51,8 +70,15 @@ class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return await self._finish(user_input["device_id"])
             except CloudError:
                 errors["base"] = "no_counters"
-        labels = {key: f'{d.get("robotName") or "Narwal robot"} ({d["productId"]}, …{key[-6:]})' for key, d in self._devices.items()}
-        return self.async_show_form(step_id="device", data_schema=vol.Schema({vol.Required("device_id"): vol.In(labels)}), errors=errors)
+        labels = {
+            key: f'{d.get("robotName") or "Narwal robot"} ({d["productId"]}, …{key[-6:]})'
+            for key, d in self._devices.items()
+        }
+        return self.async_show_form(
+            step_id="device",
+            data_schema=vol.Schema({vol.Required("device_id"): vol.In(labels)}),
+            errors=errors,
+        )
 
     async def _finish(self, device_id):
         device = self._devices[device_id]
@@ -61,4 +87,42 @@ class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         await self._client.consumables(device_id, product_id)
         title = str(device.get("robotName") or "Narwal robot")
-        return self.async_create_entry(title=f"{title} Maintenance", data={**self._credentials, "device_id": device_id, "product_id": product_id, "device_name": title})
+        return self.async_create_entry(
+            title=f"{title} Narwal - Cloud",
+            data={
+                **self._credentials,
+                "device_id": device_id,
+                "product_id": product_id,
+                "device_name": title,
+            },
+            options={OPTION_REFRESH_MINUTES: DEFAULT_REFRESH_MINUTES},
+        )
+
+
+class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            refresh_minutes = int(user_input[OPTION_REFRESH_MINUTES])
+            return self.async_create_entry(title="", data={**self.config_entry.options, OPTION_REFRESH_MINUTES: refresh_minutes})
+
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    OPTION_REFRESH_MINUTES,
+                    default=int(
+                        self.config_entry.options.get(
+                            OPTION_REFRESH_MINUTES, DEFAULT_REFRESH_MINUTES
+                        )
+                    ),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=MIN_REFRESH_MINUTES,
+                        max=MAX_REFRESH_MINUTES,
+                        step=15,
+                        mode=selector.NumberSelectorMode.BOX,
+                        unit_of_measurement="minutes",
+                    )
+                )
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)
