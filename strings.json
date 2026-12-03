@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Narwal - Cloud",
+        "description": "Use the same email, password, region and login endpoint as your successful API test. This integration only reads Narwal cloud data. Credentials are stored in Home Assistant's config entry.",
+        "data": {
+          "email": "Narwal account email",
+          "password": "Narwal account password",
+          "region": "Account region",
+          "login_host": "Login endpoint"
+        }
+      },
+      "device": {
+        "title": "Select your robot",
+        "data": {
+          "device_id": "Robot"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to Narwal cloud.",
+      "login_failed": "Login failed. Check credentials, region and login endpoint.",
+      "no_devices": "No robots were returned for this account.",
+      "no_counters": "Could not retrieve valid timed consumable counters."
+    },
+    "abort": {
+      "already_configured": "This robot is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Narwal - Cloud options",
+        "description": "Adjust the cloud polling interval used to refresh maintenance counters.",
+        "data": {
+          "refresh_minutes": "Refresh interval"
+        }
+      }
+    }
+  }
+}
