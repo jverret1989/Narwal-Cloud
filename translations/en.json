@@ -32,9 +32,10 @@
     "step": {
       "init": {
         "title": "Narwal - Cloud options",
-        "description": "Adjust the cloud polling interval used to refresh maintenance counters.",
+        "description": "Configure maintenance polling and optional MQTT live status. Live status is read-only and does not send cleaning or wake commands.",
         "data": {
-          "refresh_minutes": "Refresh interval"
+          "refresh_minutes": "Refresh interval",
+          "live_status": "Enable live MQTT status"
         }
       }
     }

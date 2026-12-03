@@ -93,6 +93,7 @@ class CloudClient:
         self.email = email
         self.password = password
         self.token: str | None = None
+        self.user_uuid: str | None = None
 
     async def _request(self, host: str, path: str, stage: str, *, payload: dict | None = None, authenticated: bool = False) -> Any:
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
@@ -120,6 +121,12 @@ class CloudClient:
         if not isinstance(token, str) or not token:
             raise CloudError("Login", "missing_token")
         self.token = token
+        # MQTT needs the account UUID; lack of it must not break maintenance.
+        from .live_protocol import account_uuid, ProbeError
+        try:
+            self.user_uuid = account_uuid(result, token)
+        except ProbeError:
+            self.user_uuid = None
 
     async def _app(self, path: str, stage: str, payload: dict | None = None) -> Any:
         if not self.token:

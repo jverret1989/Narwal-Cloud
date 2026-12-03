@@ -5,7 +5,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, VERSION
 
 
 class MaintenanceEntity(CoordinatorEntity):
@@ -23,7 +23,7 @@ class MaintenanceEntity(CoordinatorEntity):
             manufacturer="Narwal",
             name=f"{coordinator.device_name} Maintenance",
             model="Cloud maintenance sensors",
-            sw_version="0.2.1",
+            sw_version=VERSION,
         )
 
     @property
