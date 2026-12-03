@@ -1,0 +1,152 @@
+"""Read-only cloud client, based on the successful standalone API probe.
+Protocol references: sjmotew/NarwalIntegration PR 65 and
+nadavbau/narwal-integration's cloud client (MIT projects).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import aiohttp
+
+from .const import CONSUMABLES_PATH, DEVICES_PATH, LOGIN_PATH, REGIONS
+
+
+class CloudError(Exception):
+    """Sanitized cloud error; never includes response bodies or credentials."""
+
+    def __init__(self, stage: str, code: int | str = "unknown") -> None:
+        self.code = code
+        super().__init__(f"{stage}: {code}")
+
+
+def field(item: dict, *keys: str) -> Any:
+    return next((item[k] for k in keys if k in item and item[k] is not None), None)
+
+
+def seconds(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        n = int(value)
+        return n if n >= 0 else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+@dataclass(frozen=True)
+class Consumable:
+    code: str
+    name: str
+    used: int
+    total: int
+    reset_supported: bool
+
+    @property
+    def remaining_hours(self) -> float:
+        return round(max(self.total - self.used, 0) / 3600, 2)
+
+    @property
+    def remaining_percent(self) -> float:
+        return round(max(self.total - self.used, 0) * 100 / self.total, 2)
+
+    @property
+    def used_hours(self) -> float:
+        return round(self.used / 3600, 2)
+
+    @property
+    def total_hours(self) -> float:
+        return round(self.total / 3600, 2)
+
+    @property
+    def overdue(self) -> bool:
+        return self.used >= self.total
+
+
+def parse_consumables(result: Any) -> dict[str, Consumable]:
+    if not isinstance(result, list):
+        raise CloudError("Consumables", "unexpected_format")
+    items = {}
+    for item in result:
+        if not isinstance(item, dict):
+            continue
+        code = field(item, "consumables_code", "consumablesCode")
+        name = item.get("name")
+        used = seconds(field(item, "usage_duration", "usageDuration"))
+        total = seconds(field(item, "total_duration", "totalDuration"))
+        progress = field(item, "progress_bar_switch", "progressBarSwitch") in (True, 1, "1")
+        if not (isinstance(code, str) and code and isinstance(name, str) and name and progress and used is not None and total is not None and total > 0):
+            continue
+        items[code] = Consumable(code, name, used, total, field(item, "reset_btn_switch", "resetBtnSwitch") in (True, 1, "1"))
+    if not items:
+        raise CloudError("Consumables", "no_valid_counters")
+    return items
+
+
+class CloudClient:
+    def __init__(self, session: aiohttp.ClientSession, region: str, login_host: str, email: str, password: str) -> None:
+        if region not in REGIONS or login_host not in ("idass", "app"):
+            raise CloudError("Configuration", "invalid_region_or_host")
+        self.session = session
+        self.region = region
+        self.login_host = login_host
+        self.email = email
+        self.password = password
+        self.token: str | None = None
+        self.user_uuid: str | None = None
+
+    async def _request(self, host: str, path: str, stage: str, *, payload: dict | None = None, authenticated: bool = False) -> Any:
+        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        if authenticated and self.token:
+            headers["Auth-Token"] = self.token
+        try:
+            async with self.session.request("POST" if payload is not None else "GET", f"https://{host}{path}", json=payload, headers=headers, timeout=aiohttp.ClientTimeout(total=20), allow_redirects=False) as response:
+                if response.status != 200:
+                    raise CloudError(stage, response.status)
+                data = await response.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError, UnicodeError):
+            raise CloudError(stage, "connection_or_json_error") from None
+        if not isinstance(data, dict):
+            raise CloudError(stage, "unexpected_format")
+        if not (data.get("code") == 0 or data.get("err_code") == 0 or data.get("success") is True):
+            code = data.get("err_code", data.get("code", "unknown"))
+            if data.get("msg") == "access token error":
+                code = "token_error"
+            raise CloudError(stage, code if isinstance(code, int) or code == "token_error" else "unknown")
+        return data.get("result")
+
+    async def login(self) -> None:
+        result = await self._request(f"{self.region}-{self.login_host}.narwaltech.com", LOGIN_PATH, "Login", payload={"email": self.email, "password": self.password})
+        token = result.get("token") if isinstance(result, dict) else None
+        if not isinstance(token, str) or not token:
+            raise CloudError("Login", "missing_token")
+        self.token = token
+        # MQTT needs the account UUID; lack of it must not break maintenance.
+        from .live_protocol import account_uuid, ProbeError
+        try:
+            self.user_uuid = account_uuid(result, token)
+        except ProbeError:
+            self.user_uuid = None
+
+    async def _app(self, path: str, stage: str, payload: dict | None = None) -> Any:
+        if not self.token:
+            await self.login()
+        host = f"{self.region}-app.narwaltech.com"
+        try:
+            return await self._request(host, path, stage, payload=payload, authenticated=True)
+        except CloudError as err:
+            if err.code not in (401, 130105, 130109, "token_error"):
+                raise
+            await self.login()
+            return await self._request(host, path, stage, payload=payload, authenticated=True)
+
+    async def devices(self) -> list[dict]:
+        result = await self._app(DEVICES_PATH, "Device discovery")
+        if not isinstance(result, dict):
+            raise CloudError("Device discovery", "unexpected_format")
+        devices = result.get("deviceInfoList") or []
+        return [d for d in devices if isinstance(d, dict) and d.get("deviceId") and d.get("productId")]
+
+    async def consumables(self, device_id: str, product_id: str) -> dict[str, Consumable]:
+        result = await self._app(CONSUMABLES_PATH, "Consumables", {"deviceId": device_id, "productId": product_id})
+        return parse_consumables(result)

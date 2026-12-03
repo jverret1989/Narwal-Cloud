@@ -1,0 +1,13 @@
+DOMAIN = "narwal_maintenance"
+REGIONS = ("us", "eu", "de", "cn", "au", "jp", "kr", "sg", "il")
+LOGIN_PATH = "/user-authentication-server/v2/login/loginByEmail"
+DEVICES_PATH = "/user-device-platform-server/device-info/getDeviceInfoList"
+CONSUMABLES_PATH = "/consumables-management-app-server/v3/consumables/list"
+
+DEFAULT_REFRESH_MINUTES = 360
+MIN_REFRESH_MINUTES = 15
+MAX_REFRESH_MINUTES = 1440
+OPTION_REFRESH_MINUTES = "refresh_minutes"
+
+OPTION_LIVE_STATUS = "live_status"
+VERSION = "0.3.0"
