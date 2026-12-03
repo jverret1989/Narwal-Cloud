@@ -21,9 +21,9 @@ class MaintenanceEntity(CoordinatorEntity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, identifier)},
             manufacturer="Narwal",
-            name=f"{coordinator.device_name} Narwal - Cloud",
+            name=f"{coordinator.device_name} Maintenance",
             model="Cloud maintenance sensors",
-            sw_version="0.2.0",
+            sw_version="0.2.1",
         )
 
     @property
@@ -48,7 +48,7 @@ class MaintenanceEntity(CoordinatorEntity):
             "reset_supported": item.reset_supported,
             "source": "Narwal cloud",
             "refresh_interval_minutes": self.coordinator.refresh_minutes,
-            "last_success_at": self.coordinator.last_success_at,
+            "last_success_at": self.coordinator.last_success_at.isoformat() if self.coordinator.last_success_at else None,
             "last_error": self.coordinator.last_error,
         }
 

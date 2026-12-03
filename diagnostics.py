@@ -19,22 +19,22 @@ async def async_get_config_entry_diagnostics(hass, entry) -> dict[str, Any]:
     data = coordinator.data or {}
     return {
         "entry": {
-            "title": entry.title,
+            "title": "**REDACTED**",
             "data": {
                 "email": _redact(entry.data.get("email")),
                 "password": "**REDACTED**" if entry.data.get("password") else None,
                 "region": entry.data.get("region"),
                 "login_host": entry.data.get("login_host"),
-                "device_id": _redact(entry.data.get("device_id"), keep=6),
+                "device_id": _redact(entry.data.get("device_id")),
                 "product_id": entry.data.get("product_id"),
-                "device_name": entry.data.get("device_name"),
+                "device_name": "**REDACTED**",
             },
             "options": dict(entry.options),
         },
         "coordinator": {
             "refresh_interval_minutes": coordinator.refresh_minutes,
             "last_update_success": coordinator.last_update_success,
-            "last_success_at": coordinator.last_success_at,
+            "last_success_at": coordinator.last_success_at.isoformat() if coordinator.last_success_at else None,
             "last_error": coordinator.last_error,
             "timed_consumable_count": len(data),
         },

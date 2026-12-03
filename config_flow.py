@@ -27,7 +27,7 @@ class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     def async_get_options_flow(config_entry):
-        return NarwalMaintenanceOptionsFlow(config_entry)
+        return NarwalMaintenanceOptionsFlow()
 
     async def async_step_user(self, user_input=None):
         errors = {}
@@ -100,13 +100,10 @@ class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
-    def __init__(self, config_entry):
-        self.config_entry = config_entry
-
     async def async_step_init(self, user_input=None):
         if user_input is not None:
             refresh_minutes = int(user_input[OPTION_REFRESH_MINUTES])
-            return self.async_create_entry(title="", data={OPTION_REFRESH_MINUTES: refresh_minutes})
+            return self.async_create_entry(title="", data={**self.config_entry.options, OPTION_REFRESH_MINUTES: refresh_minutes})
 
         schema = vol.Schema(
             {

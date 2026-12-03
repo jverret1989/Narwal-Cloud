@@ -8,7 +8,7 @@
   "integration_type": "device",
   "iot_class": "cloud_polling",
   "requirements": [],
-  "version": "0.2.0",
-  "documentation": "https://github.com/jverret1989/narwal-cloud",
-  "issue_tracker": "https://github.com/jverret1989/narwal-cloud/issues"
+  "version": "0.2.1",
+  "documentation": "https://github.com/jverret1989/Narwal-Cloud",
+  "issue_tracker": "https://github.com/jverret1989/Narwal-Cloud/issues"
 }
