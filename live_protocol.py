@@ -184,11 +184,14 @@ def base_values(data):
     return result
 
 def drying_values(base, working):
-    # Only a confirmed idle task can establish zero without working telemetry.
-    if task_code(base,1) == 1 and task_code(base,2) != 1:
-        return {'drying_elapsed':0, 'drying_total':0, 'drying_remaining':0, 'drying_progress':0}
-    if task_code(base,1) != 14 or task_code(base,12) != 4:
+    # The primary task must be recognized before declaring drying inactive.
+    task, wash = task_code(base,1), task_code(base,12)
+    if task not in TASK or task == 0:
         return {}
+    if task == 14 and wash not in WASH:
+        return {}
+    if task != 14 or wash != 4:
+        return {'drying_elapsed':0, 'drying_total':0, 'drying_remaining':0, 'drying_progress':0}
     elapsed, total = working.get('drying_time_raw'), working.get('total_drying_time_raw')
     if elapsed is None or total is None or not 0 <= elapsed <= total or total <= 0:
         return {}
