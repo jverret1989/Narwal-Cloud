@@ -87,7 +87,7 @@ def decode_status(topic, data):
         for num, name in [(11,'station_contact_code'), (20,'dust_box_state_code'),
                           (12,'detergent_code'), (21,'dust_bag_state_code'), (23,'clean_water_tank_code'),
                           (24,'dirty_water_tank_code'), (26,'fan_level_code'),
-                          (29,'mop_humidity_code'), (39,'station_bag_code'),
+                          (29,'mop_humidity_code'), (30,'map_id'), (39,'station_bag_code'),
                           (40,'heavy_detergent_code'), (41,'heavy_detergent_percent'), (47,'charging_status_code')]:
             number(num, name)
         number(35, 'station_bag_health', 5)

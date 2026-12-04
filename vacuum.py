@@ -3,6 +3,13 @@ from homeassistant.components.vacuum import StateVacuumEntity, VacuumActivity, V
 from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN
 from .control_protocol import activity_name, PREFERENCE_OPTIONS
+from homeassistant.exceptions import ServiceValidationError
+try:
+    from homeassistant.components.vacuum import Segment
+    CLEAN_AREA = VacuumEntityFeature.CLEAN_AREA
+except (ImportError, AttributeError):
+    Segment = None
+    CLEAN_AREA = VacuumEntityFeature(0)
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -23,6 +30,8 @@ class NarwalCloudVacuum(StateVacuumEntity):
         if self.live.preferences_enabled:
             self._attr_supported_features = self._attr_supported_features | VacuumEntityFeature.FAN_SPEED
             self._attr_fan_speed_list = list(PREFERENCE_OPTIONS['set_fan_level'])
+        if self.live.maps_enabled:
+            self._attr_supported_features |= VacuumEntityFeature.SEND_COMMAND | CLEAN_AREA
         identifier = f'{coordinator.client.region}:{coordinator.device_id}'
         self._attr_unique_id = f'{identifier}:cloud_vacuum'
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN,identifier)})
@@ -47,7 +56,10 @@ class NarwalCloudVacuum(StateVacuumEntity):
         v = self.live.values()
         return {'robot_activity':v.get('activity'), 'battery_percentage':v.get('battery_percentage'),
                 'suction_level':v.get('fan_level'), 'mop_humidity':v.get('mop_humidity'),
-                'start_behavior':'Resume paused cleaning only'}
+                'start_behavior':'Resume paused or start eligible rooms' if self.live.maps_enabled else 'Resume paused cleaning only',
+                'rooms':self.live.map_snapshot['rooms'] if self.live.map_snapshot else {},
+                'map_id':self.live.map_snapshot['map_id'] if self.live.map_snapshot else None,
+                'excluded_room_ids':self.live.map_snapshot['blocked'] if self.live.map_snapshot else []}
 
     @property
     def fan_speed(self):
@@ -58,7 +70,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
         await self.live.async_control('set_fan_level', fan_speed)
 
     async def async_start(self):
-        await self.live.async_control('resume')
+        await self.live.async_start_or_resume()
 
     async def async_pause(self):
         await self.live.async_control('pause')
@@ -71,3 +83,32 @@ class NarwalCloudVacuum(StateVacuumEntity):
 
     async def async_locate(self, **kwargs):
         await self.live.async_control('locate')
+
+    async def async_get_segments(self):
+        if Segment is None or not self.live.maps_enabled:
+            return []
+        m=await self.live.async_fetch_map()
+        return [Segment(id=f"{m['map_id']}:{rid}",name=name) for rid,name in m['rooms'].items() if rid not in m['blocked']]
+
+    async def async_clean_segments(self,segment_ids,**kwargs):
+        try:
+            ids=[tuple(int(n) for n in x.split(':')) for x in segment_ids]
+            if not ids or any(len(x)!=2 or x[0]!=ids[0][0] for x in ids):
+                raise ValueError('Invalid map IDs')
+            rooms=[x[1] for x in ids]
+        except (ValueError, TypeError):
+            raise ServiceValidationError('Invalid Narwal room IDs.') from None
+        await self.live.async_start_clean(rooms,expected_map_id=ids[0][0])
+
+    async def async_send_command(self,command,params=None,**kwargs):
+        if command != 'clean_rooms' or not isinstance(params,dict):
+            raise ServiceValidationError('Use clean_rooms with a params dictionary containing room IDs.')
+        rooms=params.get('rooms')
+        if not isinstance(rooms,list) or not rooms:
+            raise ServiceValidationError('Explicit nonempty room list required.')
+        if set(params)-{'rooms','map_id','mode','fan','humidity','passes'}:
+            raise ServiceValidationError('Unsupported cleaning parameter.')
+        mid=params.get('map_id')
+        if type(mid) is not int or mid<=0:
+            raise ServiceValidationError('Supply the current map_id from the vacuum attributes.')
+        await self.live.async_start_clean(rooms,params.get('mode','Vacuum and mop'),params.get('fan'),params.get('humidity'),params.get('passes',1),expected_map_id=mid)

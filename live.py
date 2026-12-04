@@ -14,7 +14,11 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 
 from .live_protocol import TOPICS, auth_frame, base_values, decode_response, decode_status, drying_values, cleaning_values, pb_int, pb_string
-from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES
+from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, DOMAIN
+from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, decode_map, render_png, start_payload, reset_payload, reset_item
+from .history_tracker import HistoryTracker
+from .live_protocol import task_code
+from homeassistant.helpers.storage import Store
 from .control_protocol import COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
@@ -37,6 +41,7 @@ class LiveStatus:
     def __init__(self, hass, entry, coordinator):
         self.hass = hass
         self.entry = entry
+        self.coordinator = coordinator
         self.cloud = coordinator.client
         self.prefix = f'/{coordinator.product_id}/{coordinator.device_id}/'
         self.loop = asyncio.get_running_loop()
@@ -69,11 +74,37 @@ class LiveStatus:
         self.enabled_commands = {**(VACUUM_COMMANDS if self.controls_enabled else {}),
                                  **(STATION_COMMANDS if self.station_controls_enabled else {}),
                                  **(PREFERENCE_COMMANDS if self.preferences_enabled else {})}
+        self.resets_enabled = bool(entry.options.get(OPTION_RESET, False))
+        self.maps_enabled = bool(entry.options.get(OPTION_MAP, False))
+        self.history_enabled = bool(entry.options.get(OPTION_HISTORY, False))
+        self.map_snapshot = None
+        self.map_png = None
+        self.map_updated = None
+        self.history = HistoryTracker()
+        self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
         self.control_responses = {topic + "/response" for topic in self.enabled_commands.values()}
+        if self.maps_enabled:
+            self.control_responses.update({MAP_TOPIC+'/response', START_TOPIC+'/response'})
+        if self.resets_enabled:
+            self.control_responses.add(RESET_TOPIC+'/response')
         self.control_subscriptions = set()
         self.control_lock = asyncio.Lock()
         self.control_pending = None
         self.control_last_result = None
+
+    async def async_load_history(self):
+        if self.history_store:
+            data = await self.history_store.async_load()
+            if isinstance(data, dict) and isinstance(data.get('records'), list):
+                self.history = HistoryTracker(data['records'])
+
+    def _history_observe(self):
+        if not self.history_enabled or not self.base_is_fresh():
+            return
+        # Do not interpret a previous task's working telemetry as a new session.
+        working = self.working if self.work_at and time.monotonic()-self.work_at<=WORK_MAX_AGE else {}
+        if self.history.observe(self.base, working, datetime.now(timezone.utc)):
+            self.history_store.async_delay_save(lambda: {'records':self.history.records}, 2)
 
     def start(self):
         self.task = self.entry.async_create_background_task(self.hass, self._run(), 'narwal MQTT status')
@@ -84,6 +115,8 @@ class LiveStatus:
         if self.task:
             with suppress(asyncio.CancelledError):
                 await self.task
+        if self.history_store:
+            await self.history_store.async_save({"records":self.history.records})
 
     def add_listener(self, listener):
         self.listeners.add(listener)
@@ -143,7 +176,7 @@ class LiveStatus:
             expected_topic, expected_corr, future = self.control_pending
             if topic == expected_topic and corr == expected_corr and not future.done():
                 try:
-                    decoded = decode_response(payload) if topic == RESPONSE else decode_command_result(payload)
+                    decoded = payload if topic == MAP_TOPIC + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload)
                     if topic == RESPONSE and decoded.get("result_code") == 1 and decoded.get("base_status"):
                         self._store_base(decoded["base_status"])
                     future.set_result(decoded)
@@ -174,6 +207,7 @@ class LiveStatus:
                 if not any(key in data for key in ('battery_percentage','robot_task_status_fields','station_contact_code','clean_water_tank_code','dirty_water_tank_code','charging_status_code','fan_level_code','mop_humidity_code')):
                     return
                 self._store_base(data)
+            self._history_observe()
             self.last_message = datetime.now(timezone.utc).isoformat()
             self.last_error = None
             self.notify()
@@ -187,6 +221,7 @@ class LiveStatus:
         self.base_confirmed = True
         self.last_base_update = datetime.now(timezone.utc).isoformat()
         self.last_message = self.last_base_update
+        self._history_observe()
         self.notify()
 
     def _cancel_control(self):
@@ -220,8 +255,10 @@ class LiveStatus:
             if topic:
                 self._dispatch(self._subscribed, c, topic, bool(reasons) and all(not r.is_failure for r in reasons))
         def on_message(c, userdata, msg):
-            if msg.topic.startswith(prefix) and len(msg.payload) <= 65536:
+            if msg.topic.startswith(prefix):
                 topic = msg.topic[len(prefix):]
+                if len(msg.payload) > (2_000_000 if topic == MAP_TOPIC+"/response" else 65536):
+                    return
                 if topic in (*TOPICS, RESPONSE, *self.control_responses):
                     corr = getattr(msg.properties,'CorrelationData',None)
                     self._dispatch(self._message,c,topic,bytes(msg.payload),bytes(corr) if corr is not None else None)
@@ -277,7 +314,7 @@ class LiveStatus:
             if result.rc != mqtt.MQTT_ERR_SUCCESS:
                 raise HomeAssistantError('Narwal request could not be sent.')
             try:
-                decoded = await asyncio.wait_for(future, 20)
+                decoded = await asyncio.wait_for(future, 30 if topic == MAP_TOPIC else 20)
             except asyncio.TimeoutError:
                 decoded = None
             if decoded is None:
@@ -337,6 +374,123 @@ class LiveStatus:
                 self.notify()
                 if not verified:
                     raise HomeAssistantError('Narwal acknowledged the preference but its new value was not verified. Check the app before retrying.')
+            self.notify()
+
+    async def _fresh_idle(self):
+        self.pending = None
+        reply = await self._exchange(REQUEST)
+        base = reply.get('base_status') or {}
+        if reply.get('result_code') != 1 or task_code(base,1) != 1 or task_code(base,2)==1 or base.get('station_contact_code') not in (2,3):
+            raise ServiceValidationError('Requires fresh idle, docked robot status. No action sent.')
+        if base.get('parallel_task_unknown') or any(t != 1 for t in base.get('parallel_tasks', [])):
+            raise ServiceValidationError('Conflicting or unknown parallel task. No action sent.')
+        return base
+
+    async def _fetch_map_locked(self):
+        raw = await self._exchange(MAP_TOPIC)
+        try:
+            snapshot = await self.hass.async_add_executor_job(decode_map, raw)
+            png = await self.hass.async_add_executor_job(render_png, snapshot)
+        except (ValueError, TypeError, OverflowError, IndexError) as err:
+            raise HomeAssistantError('Narwal map response could not be decoded.') from None
+        # Keep only room metadata and the rendered image, not raw geometry.
+        self.map_snapshot = {k:snapshot[k] for k in ('map_id','rooms','blocked')}
+        self.map_png = png
+        self.map_updated = datetime.now(timezone.utc)
+        self.notify()
+        return self.map_snapshot
+
+    async def async_fetch_map(self):
+        if not self.maps_enabled:
+            raise ServiceValidationError('Map access is not enabled.')
+        async with self.control_lock:
+            self.pending = None
+            return await self._fetch_map_locked()
+
+    async def async_start_clean(self, rooms=None, mode='Vacuum and mop', fan=None, humidity=None, passes=1, expected_map_id=None):
+        if not self.maps_enabled or not self.controls_enabled:
+            raise ServiceValidationError('Enable map and vacuum controls first.')
+        async with self.control_lock:
+            await self._fresh_idle()
+            snapshot = await self._fetch_map_locked()
+            base = await self._fresh_idle()
+            if base.get('map_id') != snapshot['map_id'] or (expected_map_id is not None and expected_map_id != snapshot['map_id']):
+                raise ServiceValidationError('Cannot confirm current map ID matches the retrieved map. No cleaning started.')
+            fan = base.get('fan_level_code') if fan is None else fan
+            humidity = base.get('mop_humidity_code') if humidity is None else humidity
+            # Settings unused for this mode are not transmitted.
+            if mode == 'Mop': fan = 2
+            if mode == 'Vacuum': humidity = 2
+            if mode != 'Vacuum' and (base.get('clean_water_tank_code') != 1 or base.get('dirty_water_tank_code') != 1):
+                raise ServiceValidationError('Both water tanks must report normal for mopping.')
+            try:
+                payload = start_payload(snapshot, rooms, mode, fan, humidity, passes)
+            except (ValueError, TypeError, KeyError) as err:
+                raise ServiceValidationError('Invalid or restricted rooms or cleaning preferences. No action sent.') from None
+            self.control_last_result = {'command':'start_clean','outcome':'pending'}
+            try:
+                reply = await self._exchange(START_TOPIC,payload)
+            except HomeAssistantError:
+                self.control_last_result = {'command':'start_clean','outcome':'unconfirmed'}
+                self.notify()
+                raise
+            self.control_last_result = {'command':'start_clean',**reply}
+            self.notify()
+            if reply.get('result_code') != 1:
+                raise HomeAssistantError(f"Narwal rejected start (result {reply.get('result_code')}).")
+            # No automatic retry or optimistic task state.
+
+    async def async_start_or_resume(self):
+        if not self.maps_enabled:
+            return await self.async_control('resume')
+        # Fresh read under lock, then use normal guarded method (which rechecks).
+        async with self.control_lock:
+            self.pending=None
+            status=await self._exchange(REQUEST)
+        if status.get('result_code')!=1:
+            raise HomeAssistantError('Unable to confirm current task.')
+        if task_code(status.get('base_status') or {},2)==1:
+            return await self.async_control('resume')
+        return await self.async_start_clean()
+
+    async def async_reset(self, item_code, expected_enum):
+        if not self.resets_enabled:
+            raise ServiceValidationError('Maintenance reset buttons are disabled.')
+        async with self.control_lock:
+            await self._fresh_idle()
+            # Read actual cloud counter before the irreversible action.
+            from .cloud import CloudError
+            try:
+                data=await self.coordinator.client.consumables(self.coordinator.device_id,self.coordinator.product_id)
+            except CloudError:
+                raise HomeAssistantError('Cannot retrieve current cloud counters. No reset sent.') from None
+            before=data.get(item_code)
+            if not before or reset_item(before)!=expected_enum or before.used<=0 or sum(reset_item(x)==expected_enum for x in data.values())!=1:
+                raise ServiceValidationError('Reset target is ambiguous, unsupported, or already zero. No reset sent.')
+            await self._fresh_idle()
+            self.control_last_result={'command':'reset_consumable','outcome':'pending'}
+            try:
+                reply=await self._exchange(RESET_TOPIC,reset_payload(expected_enum))
+            except HomeAssistantError:
+                self.control_last_result={'command':'reset_consumable','outcome':'unconfirmed'}
+                self.notify()
+                raise
+            # Upstream reset reply schema is not confirmed. Cloud readback is the
+            # only success criterion; never infer success from a generic result.
+            self.control_last_result={'command':'reset_consumable','outcome':'acknowledged_not_verified'}
+            await asyncio.sleep(3)
+            # Direct post-command REST read avoids a debounced coordinator refresh returning old data.
+            try:
+                current=await self.coordinator.client.consumables(self.coordinator.device_id,self.coordinator.product_id)
+            except CloudError:
+                self.notify()
+                raise HomeAssistantError('Reset response received but cloud readback failed. Check the app before retrying.') from None
+            self.coordinator.async_set_updated_data(current)
+            after=current.get(item_code)
+            if not self.coordinator.last_update_success or not after or after.used>=before.used:
+                self.notify()
+                raise HomeAssistantError('Reset response received, but cloud counter did not decrease. Check the app before retrying.')
+            self.control_last_result={'command':'reset_consumable','outcome':'cloud_counter_decreased'}
             self.notify()
 
     async def _wait(self, seconds):
@@ -432,6 +586,8 @@ class LiveStatus:
                   'mqtt_reconnects':self.reconnects}
         if cached:
             result.update(base_values(self.base))
+        if self.history_enabled:
+            result.update(self.history.values())
         # Do not use cached activity to fabricate live timer values. When the
         # connection is healthy, recognized inactive tasks still report zero.
         if fresh:
@@ -446,4 +602,4 @@ class LiveStatus:
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
                 'status_requests':self.status_requests,'values':self.values(),
                 'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'preferences_enabled':self.preferences_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
-                'last_control_result':self.control_last_result}
+                'last_control_result':self.control_last_result, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}

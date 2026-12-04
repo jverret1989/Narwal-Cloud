@@ -9,6 +9,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
     if coordinator.live is not None:
         from .live_sensor import LiveSensor, SPECS
         async_add_entities([LiveSensor(coordinator, *spec) for spec in SPECS])
+        if coordinator.live.history_enabled:
+            from .history_sensor import HistorySensor, SPECS as HISTORY_SPECS
+            async_add_entities([HistorySensor(coordinator, *spec) for spec in HISTORY_SPECS])
     add_dynamic_entities(entry, coordinator, async_add_entities, lambda item: [MaintenanceSensor(coordinator, item, metric, label) for metric, label in (("remaining_percent", "remaining life"), ("remaining_hours", "remaining hours"), ("used_hours", "used hours"))])
 
 

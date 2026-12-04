@@ -1,0 +1,33 @@
+"""Private static map image, refreshed explicitly."""
+from homeassistant.components.image import ImageEntity
+from homeassistant.helpers.device_registry import DeviceInfo
+from .const import DOMAIN
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    c=entry.runtime_data
+    if c.live and c.live.maps_enabled:
+        async_add_entities([NarwalMapImage(hass,c)])
+
+class NarwalMapImage(ImageEntity):
+    _attr_has_entity_name=True
+    _attr_name='Floor map'
+    _attr_content_type='image/png'
+    _attr_should_poll=False
+    def __init__(self,hass,c):
+        super().__init__(hass)
+        self.live=c.live
+        ident=f'{c.client.region}:{c.device_id}'
+        self._attr_unique_id=f'{ident}:map:image'
+        self._attr_device_info=DeviceInfo(identifiers={(DOMAIN,ident)})
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self.live.add_listener(self.async_write_ha_state))
+    @property
+    def image_last_updated(self):return self.live.map_updated
+    @property
+    def available(self):return self.live.map_png is not None
+    @property
+    def extra_state_attributes(self):
+        m=self.live.map_snapshot
+        return {'map_id':m['map_id'],'rooms':m['rooms'],'excluded_room_ids':m['blocked']} if m else None
+    async def async_image(self):return self.live.map_png

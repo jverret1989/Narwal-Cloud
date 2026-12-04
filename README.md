@@ -1,10 +1,44 @@
 # Narwal - Cloud
 
-**Release: v0.6.0**
+**Release: v0.9.0**
 
 Independent Home Assistant custom integration for Narwal cloud consumable counters and diagnostics. Tested by the initial user on a Narwal Flow 2 in Home Assistant. Other models, long-running polling and recovery have not yet been broadly verified. This is an unofficial community integration.
 
 The integration was previously named Narwal Maintenance. Its internal domain remains `narwal_maintenance` to preserve configuration and entity identifiers.
+
+## What's new in v0.9.0 (combined v0.7–0.9 milestones)
+
+All new features are opt-in, require live MQTT, and preserve existing unique IDs. This is a regular release, but the new commands and map decoding are experimental and not live-tested on Flow 2. Keep a backup and test manually before automation.
+
+### Maintenance reset (experimental)
+- Enable **experimental maintenance reset buttons**. Buttons are created only for timed cloud consumables that advertise reset support and have an exact recognized English part name with an unambiguous MQTT replacement enum: station bag, dust-bin filter, side brush or main/roller brush (specific aliases in `advanced_protocol.py`). Unsupported or ambiguous names do not get a reset button; no guessed crawler-mop, detergent or station-filter mappings.
+- Press only after physically replacing the matching part. This permanently changes maintenance records; HA button presses do not provide a confirmation dialog. Configure dashboard confirmation if exposing them. Fresh idle/docked status and current nonzero cloud counter required. Sends one `consumable/reset_consumable_info` request, never retries the mutation. A correlated reply alone does not prove reset success; a new cloud read must show the matching usage counter decreased. If verification fails, check the app before retrying. Cloud synchronization and MQTT versus REST reset semantics remain unverified on Flow 2.
+
+### Static map and room cleaning (experimental)
+- Enable **experimental map and room cleaning**. Press **Refresh floor map** while the robot is awake. The Floor map image entity renders a bounded compressed grid when recognized. It is a static, raw-orientation room-color preview, not a live trajectory or exact app map. No pose markers, map editor, room-name overlays, or polygon no-go visualization. Room restrictions are respected in the start payload, and actual robot firmware must enforce no-go polygons. The image and room metadata are kept in memory only and excluded from shared diagnostics. If the map format is unsupported, room metadata may still be available while image is unavailable. No background map polling.
+- Enable **experimental vacuum controls** as well to start cleaning. Native Start resumes a paused clean, otherwise starts eligible rooms in Vacuum and mop mode using current reported suction/humidity, one pass. **This changes Start behavior only when map controls are enabled.** Verify intended rooms and mode before pressing Start. Whole-room restrictions are excluded conservatively across modes; unknown restriction encoding, unavailable/mismatched map ID, unknown preferences, or non-idle/non-docked state block new starts. Mopping also requires normal water tanks. A new map and fresh base status are requested before each start; no command retries or optimistic task changes.
+- HA versions supporting native `vacuum.clean_area` can map HA areas to Narwal segments (map-qualified IDs). Reconfigure area mapping if rooms are changed. Alternatively, `vacuum.send_command` with command `clean_rooms` takes `params.rooms` (list of actual integer room IDs), `params.map_id` (current map ID), optional `mode` (Vacuum, Mop, Vacuum and mop, Vacuum then mop), `fan` (1–5), `humidity` (1–3), `passes` (1 or 2). Read room IDs and map ID from vacuum attributes after pressing Refresh floor map; never guess. Example using placeholders that must be replaced:
+
+```yaml
+action: vacuum.send_command
+target:
+  entity_id: vacuum.your_cloud_vacuum
+data:
+  command: clean_rooms
+  params:
+    map_id: 123  # replace with current map_id
+    rooms: [4]  # replace with actual permitted room IDs
+    mode: Vacuum
+    fan: 3
+    passes: 1
+```
+
+### Local cleaning history
+- Enable **local observed cleaning history**. Four sensors report observed cleaning sessions, summed observed area and elapsed cleaning duration for retained records, and last observed cleaning end. Most recent 10 records appear in the observed sessions sensor attributes; up to 100 records persist in HA storage across restarts. Removing the integration removes its stored records. No app/cloud history import.
+- Sessions are inferred from received task transitions. A record finalizes when idle is observed after a cleaning task; this does not establish that a job was successful. Area and duration are maximum observed robot counters, not estimated wall time. Missed telemetry or counter resets can undercount; partial sessions are flagged, and active sessions are not persisted during restart. No background commands are required. Totals cover retained records, not all-time robot usage.
+
+### Verification
+Offline syntax/JSON checks and synthetic protocol/history tests; no live runtime or new physical command tests. Reference: `nadavbau/narwal-integration` (MIT). Existing release notes below describe historical behavior; where different, v0.9.0 behavior above takes precedence.
 
 ## What's new in v0.6.0
 
