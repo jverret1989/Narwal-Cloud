@@ -13,7 +13,7 @@ OPTION_LIVE_STATUS = "live_status"
 OPTION_VACUUM_CONTROLS = "vacuum_controls"
 OPTION_STATION_CONTROLS = "station_controls"
 OPTION_CLEANING_PREFERENCES = "cleaning_preferences"
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 
 OPTION_RESET = "maintenance_resets"
 OPTION_MAP = "map_controls"

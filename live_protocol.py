@@ -108,9 +108,13 @@ def decode_status(topic, data):
         # Field 32 is a repeated RobotTaskStatus. New V2 task fields are opaque;
         # do not guess their contents or retain their raw bytes.
         out['parallel_tasks'] = []
+        out['parallel_wash_statuses'] = []
         for wire, raw in f.get(32, []):
             if wire == 2:
-                t = next((v for w,v in fields(raw).get(1, []) if w == 0), None)
+                pf = fields(raw)
+                t = next((v for w,v in pf.get(1, []) if w == 0), None)
+                if t == 14:
+                    out['parallel_wash_statuses'].append(next((v for w,v in pf.get(12,[]) if w == 0), None))
                 if t is not None:
                     out['parallel_tasks'].append(t)
                 elif raw:
@@ -226,6 +230,10 @@ def station_activity(base):
         return enum_label(WASH, wash) if wash in WASH else None
     if task in (19,20):
         return TASK[task]
+    if 4 in base.get('parallel_wash_statuses', []):
+        return 'Drying mop'
+    if 3 in base.get('parallel_wash_statuses', []):
+        return 'Washing mop'
     if task == 1 and base.get('station_contact_code') in (2,3):
         if base.get('parallel_task_unknown') or any(t != 1 for t in base.get('parallel_tasks',[])):
             return 'Parallel activity reported'
@@ -260,7 +268,9 @@ def drying_values(base, working):
         return {}
     if task == 14 and wash not in WASH:
         return {}
-    if task != 14 or wash != 4:
+    if not (task == 14 and wash == 4) and 4 not in base.get('parallel_wash_statuses',[]):
+        if 14 in base.get('parallel_tasks',[]) and any(x is None for x in base.get('parallel_wash_statuses',[])):
+            return {}
         return {'drying_elapsed':0, 'drying_total':0, 'drying_remaining':0, 'drying_progress':0}
     elapsed, total = working.get('drying_time_raw'), working.get('total_drying_time_raw')
     if elapsed is None or total is None or not 0 <= elapsed <= total or total <= 0:

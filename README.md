@@ -155,3 +155,8 @@ If you already installed this component manually or via HACS, keep its existing 
 Both projects use MIT licensing. This implementation is adapted from the standalone API probe and these public protocol references. No complete upstream integration is bundled.
 
 License: MIT. See LICENSE for retained upstream notices. No affiliation with Narwal or Home Assistant.
+
+### v0.9.3
+- Tighter map crop with normalized overlay coordinates, lighter obstacle shading and cleaner labels. Refresh map to regenerate saved images.
+- Vacuum attributes include charging status and drying duration. Recognizes explicitly decoded parallel mop-drying tasks; unknown timer values remain unavailable.
+- Works with the v0.3.0 visual card editor. No entity IDs changed.

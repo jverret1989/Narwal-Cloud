@@ -94,7 +94,7 @@ def render(snapshot, active_room=None, trail=()):
             c=PALETTE[(rid-1)%len(PALETTE)] if rid else (190,199,210)
             if rid in snapshot['blocked']: c=(233,166,166)
             if rid==active_room: c=tuple(int(a*.72+b*.28) for a,b in zip(c,(116,71,220)))
-            if obstacle: c=tuple(max(0,x-30) for x in c)
+            if obstacle: c=tuple(round(x*.83+255*.17) for x in c)
             if rid in snapshot['rooms'] and not obstacle: rooms[rid].append((i%w,h-1-i//w))
         colors.append(c)
     # Outline neighboring room boundaries without inventing wall geometry.
@@ -103,11 +103,11 @@ def render(snapshot, active_room=None, trail=()):
         if not rid: continue
         x,y=i%w,i//w
         if x==0 or y==0 or x==w-1 or y==h-1 or any(pixels[j]>>8!=rid for j in (i-1,i+1,i-w,i+w)):
-            colors[i]=(76,88,127)
+            colors[i]=(99,110,148)
     img=Image.new('RGB',(w,h)); img.putdata([c for y in range(h-1,-1,-1) for c in colors[y*w:(y+1)*w]])
     # Scale without resampling floor pixels, bounded to 1500px on longest side.
-    scale=min(6, max(1, 1200//max(w,h)))
-    img=img.resize((w*scale,h*scale),Image.Resampling.NEAREST)
+    scale=min(8, max(1, 1600//max(w,h)))
+    img=img.resize((w*scale,h*scale),Image.Resampling.BILINEAR)
     W,H=img.size; draw=ImageDraw.Draw(img,'RGBA')
     def px(p): return (round(p[0]*(W-1)),round(p[1]*(H-1)))
     for region in snapshot.get('regions',[]):
@@ -117,8 +117,8 @@ def render(snapshot, active_room=None, trail=()):
     # Observed samples only; dots avoid implying a known route between readings.
     for p in trail[-180:]:
         x,y=px(p); r=max(2,scale//2+1); draw.ellipse((x-r,y-r,x+r,y+r),fill=(109,72,194,185))
-    centers={}; font_size=max(10,min(19,round(min(W,H)/27)))
-    try: font=ImageFont.truetype('DejaVuSans.ttf',font_size)
+    centers={}; label_bounds=[]; font_size=max(13,min(28,round(min(W,H)/25)))
+    try: font=ImageFont.truetype('DejaVuSans-Bold.ttf',font_size)
     except OSError: font=ImageFont.load_default(size=font_size)
     for rid,pts in rooms.items():
         cx=sum(x for x,y in pts)/len(pts); cy=sum(y for x,y in pts)/len(pts)
@@ -127,8 +127,8 @@ def render(snapshot, active_room=None, trail=()):
         label=snapshot['rooms'][rid][:32]; X,Y=px(norm)
         bb=draw.textbbox((0,0),label,font=font,anchor='lt'); tw,th=bb[2]-bb[0],bb[3]-bb[1]
         X=max(tw/2+3,min(W-tw/2-3,X)); Y=max(th/2+3,min(H-th/2-3,Y))
-        draw.rounded_rectangle((X-tw/2-3,Y-th/2-3,X+tw/2+3,Y+th/2+3),radius=4,fill=(255,255,255,205))
-        draw.text((X,Y),label,font=font,anchor='mm',fill=(37,43,59,255))
+        draw.text((X,Y),label,font=font,anchor='mm',fill=(46,58,95,255),stroke_width=max(1,font_size//14),stroke_fill=(245,248,255,235))
+        bb=draw.textbbox((X,Y),label,font=font,anchor='mm',stroke_width=max(1,font_size//14)); label_bounds.extend([(bb[0],bb[1]),(bb[2],bb[3])])
     station=normalized(snapshot,snapshot.get('station')); robot=normalized(snapshot,snapshot.get('robot'))
     r=max(5,min(12,scale*2))
     if station:
@@ -136,6 +136,24 @@ def render(snapshot, active_room=None, trail=()):
     if robot:
         x,y=px(robot); draw.ellipse((x-r,y-r,x+r,y+r),fill=(255,255,255,255),outline=(105,63,202,255),width=3)
         draw.ellipse((x-2,y-2,x+2,y+2),fill=(105,63,202,255))
+    # Crop unused grid margins without altering real room geometry. Include all
+    # known overlays so image metadata and interactive markers share one space.
+    occupied=[(i%w,h-1-i//w) for i,v in enumerate(pixels) if v]
+    if occupied:
+        xs,ys=zip(*occupied)
+        padding=max(18,round(min(W,H)*.045))
+        ext=[px(p) for p in [station,robot,*trail[-180:],*centers.values()] if p is not None]+label_bounds
+        for region in snapshot.get('regions',[]):
+            ext.extend(px(n) for q in region if (n:=normalized(snapshot,q)) is not None)
+        x0=int(max(0,min([min(xs)*scale]+[x for x,y in ext])-padding))
+        y0=int(max(0,min([min(ys)*scale]+[y for x,y in ext])-padding))
+        x1=int(min(W,max([(max(xs)+1)*scale]+[x+1 for x,y in ext])+padding))
+        y1=int(min(H,max([(max(ys)+1)*scale]+[y+1 for x,y in ext])+padding))
+    else: x0,y0,x1,y1=0,0,W,H
+    def remap(p):
+        if p is None:return None
+        return [round((p[0]*(W-1)-x0)/max(1,x1-x0-1),6),round((p[1]*(H-1)-y0)/max(1,y1-y0-1),6)]
+    img=img.crop((x0,y0,x1,y1))
     out=BytesIO(); img.save(out,format='PNG')
-    return out.getvalue(), {'room_centers':centers,'image_width':W,'image_height':H,
-                           'robot_position':robot,'dock_position':station,'active_room_id':active_room}
+    return out.getvalue(), {'room_centers':{k:remap(v) for k,v in centers.items()},'image_width':img.width,'image_height':img.height,
+                           'robot_position':remap(robot),'dock_position':remap(station),'active_room_id':active_room}
