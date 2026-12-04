@@ -9,6 +9,7 @@ from io import BytesIO
 from collections import defaultdict
 from PIL import Image, ImageDraw, ImageFont
 from .advanced_protocol import first
+from .vector_map import build_vector
 from .live_protocol import fields, varint
 
 PALETTE = [(182,224,246),(212,202,243),(208,201,244),(174,188,246),(201,219,249),(183,211,248),(196,226,210),(189,200,246),(205,235,179)]
@@ -153,7 +154,13 @@ def render(snapshot, active_room=None, trail=()):
     def remap(p):
         if p is None:return None
         return [round((p[0]*(W-1)-x0)/max(1,x1-x0-1),6),round((p[1]*(H-1)-y0)/max(1,y1-y0-1),6)]
+    # SVG uses grid-cell coordinates; overlays share the normalized crop.
+    region_points=[]
+    for region in snapshot.get('regions',[]):
+        points=[normalized(snapshot,p) for p in region]
+        if all(p is not None for p in points): region_points.append([remap(p) for p in points])
+    vector=build_vector(pixels,w,h,snapshot['rooms'],[x0/scale,y0/scale,(x1-x0)/scale,(y1-y0)/scale],region_points,[remap(p) for p in trail[-180:]])
     img=img.crop((x0,y0,x1,y1))
     out=BytesIO(); img.save(out,format='PNG')
     return out.getvalue(), {'room_centers':{k:remap(v) for k,v in centers.items()},'image_width':img.width,'image_height':img.height,
-                           'robot_position':remap(robot),'dock_position':remap(station),'active_room_id':active_room}
+                           'robot_position':remap(robot),'dock_position':remap(station),'active_room_id':active_room,'vector_map':vector}

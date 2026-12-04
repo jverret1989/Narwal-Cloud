@@ -160,3 +160,9 @@ License: MIT. See LICENSE for retained upstream notices. No affiliation with Nar
 - Tighter map crop with normalized overlay coordinates, lighter obstacle shading and cleaner labels. Refresh map to regenerate saved images.
 - Vacuum attributes include charging status and drying duration. Recognizes explicitly decoded parallel mop-drying tasks; unknown timer values remain unavailable.
 - Works with the v0.3.0 visual card editor. No entity IDs changed.
+
+### v0.9.4 — vector maps and history charts
+- Floor map image still returns the PNG for ordinary HA dashboards. The card can use the new `vector_map` attribute (version 1) to render exact closed room outlines, including holes and disconnected regions. The bounded decoder falls back to PNG if geometry is too complex. Refresh the floor map once after upgrading, including when restoring a cached older map.
+- Room restrictions, labels, dock and robot positions, sampled trail and supported no-go polygons share the cropped coordinate space. Vector geometry is not a new source of furniture, carpet or live route information.
+- Existing observed-session sensor exposes compact `chart_sessions` containing up to 100 retained locally observed records. Existing history storage is unchanged; no past Narwal app records are imported. Large vector and chart attributes are excluded from Recorder attribute history to avoid duplicating them.
+- Compatible with card v0.4.0 and earlier PNG cards. No new entity IDs or options required; enable existing local observed history option for charts.
