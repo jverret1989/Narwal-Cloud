@@ -32,11 +32,12 @@
     "step": {
       "init": {
         "title": "Narwal - Cloud options",
-        "description": "Configure maintenance polling and MQTT live status. Experimental vacuum controls require live status; Start only resumes a paused cleaning task. New cleaning jobs are not supported yet.",
+        "description": "Configure maintenance polling and MQTT live status. Experimental vacuum and station controls require live status. Start only resumes paused cleaning. Check the station, tanks and bag before manually testing station buttons.",
         "data": {
           "refresh_minutes": "Refresh interval",
           "live_status": "Enable live MQTT status",
-          "vacuum_controls": "Enable experimental vacuum controls"
+          "vacuum_controls": "Enable experimental vacuum controls",
+          "station_controls": "Enable experimental base station controls"
         }
       }
     }

@@ -1,6 +1,7 @@
 """Optional read-only live status entities with stable unique identifiers."""
+from datetime import datetime
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
-from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfTime
+from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfTime, UnitOfArea
 from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN, VERSION
 
@@ -20,6 +21,18 @@ SPECS = (
     ('drying_total','Mop drying total','mdi:timer-outline',SensorDeviceClass.DURATION,UnitOfTime.SECONDS,False),
     ('drying_remaining','Mop drying remaining','mdi:timer-sand',SensorDeviceClass.DURATION,UnitOfTime.SECONDS,False),
     ('drying_progress','Mop drying progress','mdi:percent',None,PERCENTAGE,False),
+    ('station_activity','Station activity','mdi:robot-vacuum-variant',None,None,False),
+    ('detergent','Detergent status','mdi:bottle-tonic-outline',None,None,False),
+    ('heavy_detergent','Heavy detergent status','mdi:bottle-tonic',None,None,True),
+    ('heavy_detergent_remaining','Heavy detergent remaining','mdi:bottle-tonic-outline',None,PERCENTAGE,False),
+    ('reported_error_codes','Reported robot and station error codes','mdi:alert-circle-outline',None,None,True),
+    ('cleaning_area','Current cleaning area','mdi:texture-box',SensorDeviceClass.AREA,UnitOfArea.SQUARE_METERS,False),
+    ('cleaning_elapsed','Current cleaning elapsed','mdi:timer-outline',SensorDeviceClass.DURATION,UnitOfTime.SECONDS,False),
+    ('cleaning_remaining','Current cleaning remaining','mdi:timer-sand',SensorDeviceClass.DURATION,UnitOfTime.SECONDS,False),
+    ('cleaning_progress','Current cleaning progress','mdi:percent',None,PERCENTAGE,False),
+    ('data_freshness','Data freshness','mdi:clock-check-outline',None,None,True),
+    ('last_status_update','Last status update','mdi:clock-outline',SensorDeviceClass.TIMESTAMP,None,True),
+    ('mqtt_reconnects','MQTT reconnect attempts','mdi:reload',None,None,True),
     ('mqtt_connection','MQTT connection','mdi:cloud-check-outline',None,None,True),
 )
 
@@ -52,14 +65,24 @@ class LiveSensor(SensorEntity):
     @property
     def native_value(self):
         values = self.live.values()
-        return values.get('station_bag_status' if self.key == 'station_bag_code' else self.key)
+        value = values.get('station_bag_status' if self.key == 'station_bag_code' else self.key)
+        if self.key == 'last_status_update' and value:
+            return datetime.fromisoformat(value)
+        return value
 
     @property
     def extra_state_attributes(self):
-        if self.key != 'station_bag_code':
+        values = self.live.values()
+        if self.key in ('mqtt_connection','data_freshness','last_status_update','mqtt_reconnects'):
             return None
-        code = self.live.values().get('station_bag_code')
-        return {'raw_code': code, 'interpretation': 'Narwal protocol label; physical bag detection not verified on Flow 2'} if code is not None else None
+        attrs = {'data_freshness':values['data_freshness'], 'last_status_update':values['last_status_update']}
+        if self.key == 'station_bag_code':
+            attrs.update(raw_code=values.get('station_bag_code'), interpretation='Narwal protocol label; physical bag detection not verified on Flow 2')
+        elif self.key == 'reported_error_codes' and self.native_value is not None:
+            attrs['reported_codes'] = self.live.base.get('error_codes', [])
+        elif self.key == 'cleaning_progress' and self.native_value is not None:
+            attrs['raw_progress'] = self.live.working.get('working_progress_raw') if self.live.base_is_fresh() and self.native_value else None
+        return attrs
 
     @property
     def available(self):

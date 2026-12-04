@@ -30,7 +30,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
 
     @property
     def available(self):
-        return self.live.ready and self.activity is not None
+        return self.live.base_is_fresh() and self.activity is not None
 
     @property
     def activity(self):

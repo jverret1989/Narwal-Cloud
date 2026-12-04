@@ -1,10 +1,18 @@
 # Narwal - Cloud
 
-**Release: v0.4.2**
+**Release: v0.5.0**
 
 Independent Home Assistant custom integration for Narwal cloud consumable counters and diagnostics. Tested by the initial user on a Narwal Flow 2 in Home Assistant. Other models, long-running polling and recovery have not yet been broadly verified. This is an unofficial community integration.
 
 The integration was previously named Narwal Maintenance. Its internal domain remains `narwal_maintenance` to preserve configuration and entity identifiers.
+
+## What's new in v0.5.0
+
+- Optional base station buttons: Wash mop, Dry mop, Wash and dry mop, Empty dustbin. Enable **experimental base station controls** independently of vacuum controls, with live MQTT status enabled. Buttons send a single command only when pressed. A fresh status check requires a docked, idle primary task with no reported conflicting legacy parallel task. Washing requires both tanks to report normal. Newer opaque task-list fields are not decoded. The bag status field is unreliable on the tested Flow 2, so check the bag is installed before pressing Empty dustbin; codes 3/4 block the action. No automatic wake or retry. A timeout is an unknown outcome; check the app before retrying. Physical commands have not yet been live-tested on Flow 2.
+- New sensors: station activity (primary task), detergent status, heavy detergent status and remaining percentage (if reported), robot/station raw error codes and levels, current cleaning area/time/progress/remaining time. The cleaning metrics use upstream field mappings; the progress scale uses the upstream 0–1 versus 0–100 heuristic and is not yet verified on Flow 2. Active tasks require fresh working status; known inactive tasks display zero. Independent concurrent station tasks are not fully decoded. Error codes are reported numerically, not translated into unsupported fault meanings.
+- MQTT freshness: base readings are retained in memory for up to 30 minutes from the last valid base update during brief connection interruptions or quiet periods. Diagnostics show Fresh/Cached/Unavailable, last base status timestamp, reconnect attempts; cached sensor attributes indicate freshness. Active timers and vacuum control state require fresh telemetry. No cached status can authorize a command. Reconnect backoff increases up to 15 minutes after repeated short sessions; login refreshes on broker authentication failure. No new background physical actions or wake messages.
+- Existing entity identifiers, branding, maintenance interval and options preserved. New controls default off. Optional sensors without supported data remain unavailable. Root-level HACS layout retained.
+- Test manually before automating; compare sensor values with the official app. This release has offline tests, not live Home Assistant validation.
 
 ## What's new in v0.4.2
 
@@ -78,7 +86,7 @@ If you already installed this component manually or via HACS, keep its existing 
 
 ## Notes
 
-- The integration is read-only unless experimental vacuum controls are explicitly enabled.
+- The integration is read-only unless experimental vacuum or station controls are explicitly enabled.
 - Polling too aggressively may not provide additional value for maintenance counters; a longer interval is usually recommended.
 - Credentials are stored in Home Assistant's config entry. Protect your HA backups.
 

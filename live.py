@@ -13,9 +13,9 @@ import paho.mqtt.client as mqtt
 from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 
-from .live_protocol import TOPICS, auth_frame, base_values, decode_response, decode_status, drying_values, pb_int, pb_string
-from .const import OPTION_VACUUM_CONTROLS
-from .control_protocol import COMMANDS, command_allowed, decode_command_result
+from .live_protocol import TOPICS, auth_frame, base_values, decode_response, decode_status, drying_values, cleaning_values, pb_int, pb_string
+from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS
+from .control_protocol import COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 _LOGGER = logging.getLogger(__name__)
@@ -25,6 +25,7 @@ RESPONSE = REQUEST + '/response'
 POLL_SECONDS = 300
 BASE_MAX_AGE = 720
 WORK_MAX_AGE = 120
+BASE_CACHE_MAX_AGE = 1800
 
 
 class LiveStatus:
@@ -49,6 +50,8 @@ class LiveStatus:
         self.connection_state = 'Starting'
         self.last_error = None
         self.last_message = None
+        self.last_base_update = None
+        self.base_confirmed = False
         self.base = {}
         self.working = {}
         self.base_at = self.work_at = 0.0
@@ -61,7 +64,9 @@ class LiveStatus:
         self.last_request = -POLL_SECONDS
         self.refresh_auth = False
         self.controls_enabled = bool(entry.options.get(OPTION_VACUUM_CONTROLS, False))
-        self.control_responses = {topic + "/response" for topic in COMMANDS.values()} if self.controls_enabled else set()
+        self.station_controls_enabled = bool(entry.options.get(OPTION_STATION_CONTROLS, False))
+        self.enabled_commands = {**(VACUUM_COMMANDS if self.controls_enabled else {}), **(STATION_COMMANDS if self.station_controls_enabled else {})}
+        self.control_responses = {topic + "/response" for topic in self.enabled_commands.values()}
         self.control_subscriptions = set()
         self.control_lock = asyncio.Lock()
         self.control_pending = None
@@ -94,13 +99,14 @@ class LiveStatus:
             return
         self.connected = success
         self.ready = False
+        self.base_confirmed = False
         self.subscriptions.clear()
         self.control_subscriptions.clear()
         self._cancel_control()
         self.connection_state = 'Subscribing' if success else 'Disconnected'
         if not success:
             self.last_error = 'MQTT connection rejected or lost'
-            self.refresh_auth |= auth_failure or self.status_requests > 0
+            self.refresh_auth |= auth_failure
         self.changed.set()
         self.notify()
 
@@ -161,7 +167,7 @@ class LiveStatus:
                     return
                 self.working, self.work_at = data, now
             else:
-                if not any(key not in ('field_numbers','error_entries') for key in data):
+                if not any(key in data for key in ('battery_percentage','robot_task_status_fields','station_contact_code','clean_water_tank_code','dirty_water_tank_code','charging_status_code','fan_level_code','mop_humidity_code')):
                     return
                 self._store_base(data)
             self.last_message = datetime.now(timezone.utc).isoformat()
@@ -171,10 +177,12 @@ class LiveStatus:
             self.decode_errors += 1
 
     def _store_base(self, data):
-        if self.base and self.base.get("robot_task_status_fields", {}).get("1") != data.get("robot_task_status_fields", {}).get("1"):
+        if self.base and any(self.base.get('robot_task_status_fields', {}).get(key) != data.get('robot_task_status_fields', {}).get(key) for key in ('1','12')):
             self.working, self.work_at = {}, 0.0
         self.base, self.base_at = data, time.monotonic()
-        self.last_message = datetime.now(timezone.utc).isoformat()
+        self.base_confirmed = True
+        self.last_base_update = datetime.now(timezone.utc).isoformat()
+        self.last_message = self.last_base_update
         self.notify()
 
     def _cancel_control(self):
@@ -275,8 +283,8 @@ class LiveStatus:
             self.control_pending = None
 
     async def async_control(self, command):
-        if not self.controls_enabled or command not in COMMANDS:
-            raise ServiceValidationError('Narwal vacuum controls are not enabled.')
+        if command not in self.enabled_commands:
+            raise ServiceValidationError('This Narwal control is not enabled.')
         async with self.control_lock:
             # Avoid using cached state to authorize actions. No wake or retry.
             self.pending = None
@@ -337,17 +345,20 @@ class LiveStatus:
                 self.client = client
                 self.connected = self.ready = False
                 self.pending = None
-                self.base_at = self.work_at = 0.0
+                # Keep bounded base cache across transient reconnects.
+                self.working, self.work_at = {}, 0.0
                 await self.hass.async_add_executor_job(self._open,client,BROKERS[self.cloud.region])
                 deadline = time.monotonic()+20
                 while not self.ready and not self.stop_event.is_set() and time.monotonic()<deadline:
                     await self._wait(1)
                 if not self.ready:
                     raise ConnectionError('MQTT setup incomplete')
-                backoff = 30
+                connected_at = time.monotonic()
                 self._request()
                 while self.connected and self.ready and not self.stop_event.is_set():
                     now = time.monotonic()
+                    if now-connected_at >= 300:
+                        backoff = 30
                     if self.pending is not None and now-self.last_request>=20:
                         self.pending = None
                         self.last_error = 'No status reply (robot may be asleep)'
@@ -381,14 +392,26 @@ class LiveStatus:
                     await asyncio.wait_for(self.stop_event.wait(),backoff)
                 backoff = min(backoff*2,900)
 
+    def base_is_fresh(self):
+        return bool(self.ready and self.base_confirmed and self.base_at and time.monotonic()-self.base_at<=BASE_MAX_AGE)
+
     def values(self):
-        result = {'mqtt_connection':self.connection_state}
         now = time.monotonic()
-        if self.ready and self.base_at and now-self.base_at<=BASE_MAX_AGE:
+        age = max(0, now-self.base_at) if self.base_at else None
+        fresh = self.base_is_fresh()
+        cached = age is not None and age <= BASE_CACHE_MAX_AGE
+        result = {'mqtt_connection':self.connection_state,
+                  'data_freshness':'Fresh' if fresh else 'Cached' if cached else 'Unavailable',
+                  'last_status_update':self.last_base_update,
+                  'mqtt_reconnects':self.reconnects}
+        if cached:
             result.update(base_values(self.base))
-            # Inactive drying zeroes depend on fresh base status, not working-status pushes.
+        # Do not use cached activity to fabricate live timer values. When the
+        # connection is healthy, recognized inactive tasks still report zero.
+        if fresh:
             working = self.working if self.work_at and now-self.work_at<=WORK_MAX_AGE else {}
             result.update(drying_values(self.base, working))
+            result.update(cleaning_values(self.base, working))
         return result
 
     def diagnostics(self):
@@ -396,5 +419,5 @@ class LiveStatus:
                 'last_message':self.last_message,'message_counts':dict(self.message_counts),
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
                 'status_requests':self.status_requests,'values':self.values(),
-                'controls_enabled':self.controls_enabled,'command_subscriptions':sorted(self.control_subscriptions),
+                'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
                 'last_control_result':self.control_last_result}

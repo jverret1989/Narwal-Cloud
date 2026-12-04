@@ -4,13 +4,19 @@ from __future__ import annotations
 from homeassistant.const import Platform
 
 from .coordinator import MaintenanceCoordinator
-from .const import OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS
+from .const import OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
 
 def platforms(entry):
-    return PLATFORMS + ([Platform.VACUUM] if entry.options.get(OPTION_LIVE_STATUS, False) and entry.options.get(OPTION_VACUUM_CONTROLS, False) else [])
+    result = list(PLATFORMS)
+    if entry.options.get(OPTION_LIVE_STATUS, False):
+        if entry.options.get(OPTION_VACUUM_CONTROLS, False):
+            result.append(Platform.VACUUM)
+        if entry.options.get(OPTION_STATION_CONTROLS, False):
+            result.append(Platform.BUTTON)
+    return result
 
 
 async def async_setup_entry(hass, entry):

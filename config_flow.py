@@ -15,6 +15,7 @@ from .const import (
     OPTION_REFRESH_MINUTES,
     OPTION_LIVE_STATUS,
     OPTION_VACUUM_CONTROLS,
+    OPTION_STATION_CONTROLS,
     REGIONS,
 )
 
@@ -105,7 +106,7 @@ class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         if user_input is not None:
             refresh_minutes = int(user_input[OPTION_REFRESH_MINUTES])
-            return self.async_create_entry(title="", data={**self.config_entry.options, OPTION_REFRESH_MINUTES: refresh_minutes, OPTION_LIVE_STATUS: user_input[OPTION_LIVE_STATUS], OPTION_VACUUM_CONTROLS: bool(user_input[OPTION_LIVE_STATUS] and user_input[OPTION_VACUUM_CONTROLS])})
+            return self.async_create_entry(title="", data={**self.config_entry.options, OPTION_REFRESH_MINUTES: refresh_minutes, OPTION_LIVE_STATUS: user_input[OPTION_LIVE_STATUS], OPTION_VACUUM_CONTROLS: bool(user_input[OPTION_LIVE_STATUS] and user_input[OPTION_VACUUM_CONTROLS]), OPTION_STATION_CONTROLS: bool(user_input[OPTION_LIVE_STATUS] and user_input[OPTION_STATION_CONTROLS])})
 
         schema = vol.Schema(
             {
@@ -127,6 +128,7 @@ class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
                 ),
                 vol.Required(OPTION_LIVE_STATUS, default=self.config_entry.options.get(OPTION_LIVE_STATUS, False)): bool,
                 vol.Required(OPTION_VACUUM_CONTROLS, default=self.config_entry.options.get(OPTION_VACUUM_CONTROLS, False)): bool,
+                vol.Required(OPTION_STATION_CONTROLS, default=self.config_entry.options.get(OPTION_STATION_CONTROLS, False)): bool,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

@@ -85,10 +85,10 @@ def decode_status(topic, data):
     if topic == TOPICS[0]:
         number(2, 'battery_percentage', 5)
         for num, name in [(11,'station_contact_code'), (20,'dust_box_state_code'),
-                          (21,'dust_bag_state_code'), (23,'clean_water_tank_code'),
+                          (12,'detergent_code'), (21,'dust_bag_state_code'), (23,'clean_water_tank_code'),
                           (24,'dirty_water_tank_code'), (26,'fan_level_code'),
                           (29,'mop_humidity_code'), (39,'station_bag_code'),
-                          (47,'charging_status_code')]:
+                          (40,'heavy_detergent_code'), (41,'heavy_detergent_percent'), (47,'charging_status_code')]:
             number(num, name)
         number(35, 'station_bag_health', 5)
         for wire, value in f.get(3, []):
@@ -97,6 +97,26 @@ def decode_status(topic, data):
                                                    for k, vals in fields(value).items()
                                                    if any(w == 0 for w, _ in vals)}
         out['error_entries'] = len(f.get(1, []))
+        out['error_codes'] = []
+        for wire, raw in f.get(1, []):
+            if wire == 2:
+                detail = fields(raw)
+                identity = next((v for w,v in detail.get(1, []) if w == 0), None)
+                level = next((v for w,v in detail.get(2, []) if w == 0), None)
+                if identity is not None:
+                    out['error_codes'].append({'code': identity, 'level': level})
+        # Field 32 is a repeated RobotTaskStatus. New V2 task fields are opaque;
+        # do not guess their contents or retain their raw bytes.
+        out['parallel_tasks'] = []
+        for wire, raw in f.get(32, []):
+            if wire == 2:
+                t = next((v for w,v in fields(raw).get(1, []) if w == 0), None)
+                if t is not None:
+                    out['parallel_tasks'].append(t)
+                elif raw:
+                    out['parallel_task_unknown'] = True
+        # V2 fields 46/48 are not decoded; don't assume they represent activity.
+
     else:
         number(1, 'working_progress_raw', 5)
         number(2, 'cleaned_area_m2', 5)
@@ -153,6 +173,8 @@ ENUMS = {
     'fan_level_code': {0:'Unspecified',1:'Quiet',2:'Normal',3:'Strong',4:'Deep',5:'Max'},
     'mop_humidity_code': {0:'Unspecified',1:'Dry',2:'Normal',3:'Wet'},
     'dust_box_state_code': {0:'Unspecified',1:'Normal',2:'Not installed',3:'Abnormal',4:'Suggest cleaning'},
+    'detergent_code': {0:'Unspecified',1:'Installed and not empty',2:'Not installed',3:'Empty',4:'Running low',5:'Not in use'},
+    'heavy_detergent_code': {0:'Unspecified',1:'Not installed',2:'Installed and not empty',3:'Empty',4:'Running low'},
     'charging_status_code': {0:'Unspecified',1:'Charging',2:'Discharging',3:'Not charging',4:'Full',5:'Battery protection'},
 }
 
@@ -181,7 +203,55 @@ def base_values(data):
     # Preserve the numeric code in diagnostics alongside the protocol label.
     result['station_bag_code'] = data.get('station_bag_code')
     result['station_bag_status'] = enum_label(STATION_BAG_STATUS, result['station_bag_code'])
+    percent = data.get('heavy_detergent_percent')
+    result['heavy_detergent_remaining'] = percent if percent is not None and 0 <= percent <= 100 else None
+    result['station_activity'] = station_activity(data)
+    codes = data.get('error_codes')
+    if codes is not None:
+        # Keep raw codes; 0 and empty structures are not necessarily errors.
+        nonzero = sorted({e['code'] for e in codes if e['code'] != 0})
+        if nonzero:
+            label = ', '.join(map(str, nonzero))
+            result['reported_error_codes'] = label if len(label) <= 240 else f'{len(nonzero)} reported codes (see attributes)'
+        elif data.get('error_entries',0) > len(codes):
+            result['reported_error_codes'] = 'Unidentified entries'
+        else:
+            result['reported_error_codes'] = 'None reported'
     return result
+
+
+def station_activity(base):
+    task, wash = task_code(base,1), task_code(base,12)
+    if task == 14:
+        return enum_label(WASH, wash) if wash in WASH else None
+    if task in (19,20):
+        return TASK[task]
+    if task == 1 and base.get('station_contact_code') in (2,3):
+        if base.get('parallel_task_unknown') or any(t != 1 for t in base.get('parallel_tasks',[])):
+            return 'Parallel activity reported'
+        return 'Idle (primary task)'
+    if task in TASK and task != 0:
+        return 'No primary station task'
+    return None
+
+
+def cleaning_values(base, working):
+    task = task_code(base,1)
+    if task not in (2,3,4,5,6,17):
+        if task in TASK and task != 0:
+            return dict(cleaning_area=0, cleaning_elapsed=0, cleaning_remaining=0, cleaning_progress=0)
+        return {}
+    result = {}
+    for source, key in [('cleaned_area_m2','cleaning_area'),('elapsed_seconds','cleaning_elapsed'),('remaining_seconds','cleaning_remaining')]:
+        value = working.get(source)
+        if value is not None and value >= 0:
+            result[key] = value
+    progress = working.get('working_progress_raw')
+    if progress is not None and 0 <= progress <= 100:
+        # Upstream convention: <=1 is fractional; exact scale not verified on Flow 2.
+        result['cleaning_progress'] = round(progress * 100 if progress <= 1 else progress, 1)
+    return result
+
 
 def drying_values(base, working):
     # The primary task must be recognized before declaring drying inactive.

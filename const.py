@@ -11,4 +11,5 @@ OPTION_REFRESH_MINUTES = "refresh_minutes"
 
 OPTION_LIVE_STATUS = "live_status"
 OPTION_VACUUM_CONTROLS = "vacuum_controls"
-VERSION = "0.4.2"
+OPTION_STATION_CONTROLS = "station_controls"
+VERSION = "0.5.0"

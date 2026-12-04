@@ -5,8 +5,11 @@ Flow 2 physical command compatibility has not yet been verified.
 """
 from .live_protocol import fields, unframe, task_code
 
-COMMANDS = {'locate':'common/yell', 'pause':'task/pause', 'resume':'task/resume',
+VACUUM_COMMANDS = {'locate':'common/yell', 'pause':'task/pause', 'resume':'task/resume',
             'stop':'task/force_end', 'dock':'supply/recall'}
+STATION_COMMANDS = {'wash_mop':'supply/wash_mop', 'dry_mop':'supply/dry_mop',
+                    'wash_and_dry_mop':'supply/wash_and_dry_mop', 'empty_dustbin':'supply/dust_gathering'}
+COMMANDS = {**VACUUM_COMMANDS, **STATION_COMMANDS}
 CLEANING = frozenset({2,3,4,5,6,17})
 
 
@@ -22,6 +25,19 @@ def command_allowed(command, base):
     station = base.get('station_contact_code')
     if command not in COMMANDS:
         return False, 'Unsupported Narwal command.'
+    if command in STATION_COMMANDS:
+        if task != 1 or paused or station not in (2,3):
+            return False, 'Station actions require a confirmed idle, docked robot.'
+        # Fail closed if the parallel-task report contains a non-idle or unknown task.
+        if base.get('parallel_task_unknown') or any(t != 1 for t in base.get('parallel_tasks', [])):
+            return False, 'Another or unknown parallel task is reported. No station action sent.'
+        if command in ('wash_mop','wash_and_dry_mop') and (base.get('clean_water_tank_code') != 1 or base.get('dirty_water_tank_code') != 1):
+            return False, 'Both water tanks must report normal before washing.'
+        # Station bag code 2 is reported even with a bag fitted on the tested Flow 2.
+        # Do not infer physical presence from this unvalidated field. User must check bag.
+        if command == 'empty_dustbin' and base.get('station_bag_code') in (3,4):
+            return False, 'Station bag reports replacement or abnormal status. Check the bag first.'
+        return True, ''
     # Never interrupt wash/dry, mapping, upgrading, unknown, or other special tasks.
     if task not in CLEANING | {1}:
         return False, 'Robot is not idle or cleaning (it may be drying, washing, or busy). No command sent.'
