@@ -29,7 +29,7 @@ async def async_get_config_entry_diagnostics(hass, entry) -> dict[str, Any]:
                 "product_id": entry.data.get("product_id"),
                 "device_name": "**REDACTED**",
             },
-            "options": dict(entry.options),
+            "options": {k: v for k, v in entry.options.items() if k != "room_name_overrides"},
         },
         "coordinator": {
             "refresh_interval_minutes": coordinator.refresh_minutes,

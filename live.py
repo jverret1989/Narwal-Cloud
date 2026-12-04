@@ -79,6 +79,8 @@ class LiveStatus:
         self.resets_enabled = bool(entry.options.get(OPTION_RESET, False))
         self.maps_enabled = bool(entry.options.get(OPTION_MAP, False))
         self.history_enabled = bool(entry.options.get(OPTION_HISTORY, False))
+        from .advanced_protocol import parse_room_overrides
+        self.room_overrides = parse_room_overrides(entry.options.get("room_name_overrides", "{}"))
         self.map_snapshot = None
         self.map_png = None
         self.map_updated = None
@@ -447,7 +449,7 @@ class LiveStatus:
         self.map_last_attempt = time.monotonic()
         raw = await self._exchange(MAP_TOPIC)
         try:
-            snapshot = await self.hass.async_add_executor_job(decode_map, raw)
+            snapshot = await self.hass.async_add_executor_job(decode_map, raw, self.room_overrides)
             key = (snapshot['map_id'],snapshot['width'],snapshot['height'],snapshot['left'],snapshot['bottom'],snapshot['rotation'])
             trail = list(self.map_trail) if self.map_trail_key==key else []
             active = None

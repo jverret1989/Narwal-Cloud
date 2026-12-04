@@ -1,3 +1,11 @@
+# Narwal - Cloud v0.9.2 — room names and map styling
+
+Room labels prefer a user override scoped to the current map ID, then the reported custom name, then a known Narwal built-in room type (including its instance index). Unknown types retain `Room <id>`. Refresh the map after updating. This does not rename anything in Narwal's app.
+
+Optional room overrides are entered in the integration options as JSON, for example `{"77":{"1":"Kitchen","2":"Dining room"}}`. Replace 77 with your actual map_id from the Floor map image attributes. Overrides are omitted from diagnostics. Existing saved maps retain old labels until refreshed. The renderer uses a softer blue/lavender/green palette and room outlines. Vacuum attributes expose fresh drying progress/remaining seconds and station contact/tank information for the dashboard. No new command permissions or entity IDs are introduced. Physical runtime and Flow 2 room-type values still require verification.
+
+---
+
 # Narwal - Cloud
 
 **Release: v0.9.1**

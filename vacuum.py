@@ -58,6 +58,8 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'suction_level':v.get('fan_level'), 'mop_humidity':v.get('mop_humidity'),
                 'cleaning_area':v.get('cleaning_area'), 'cleaning_elapsed':v.get('cleaning_elapsed'),
                 'cleaning_progress':v.get('cleaning_progress'), 'station_activity':v.get('station_activity'),
+                'drying_progress':v.get('drying_progress'), 'drying_remaining':v.get('drying_remaining'),
+                'station_contact':v.get('station_contact'), 'clean_water_tank':v.get('clean_water_tank'), 'dirty_water_tank':v.get('dirty_water_tank'),
                 'data_freshness':v.get('data_freshness'), 'maps_enabled':self.live.maps_enabled,
                 'start_behavior':'Resume paused or start eligible rooms' if self.live.maps_enabled else 'Resume paused cleaning only',
                 'rooms':self.live.map_snapshot['rooms'] if self.live.map_snapshot else {},

@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 from .advanced_protocol import first
 from .live_protocol import fields, varint
 
-PALETTE = [(167,207,241),(190,225,194),(243,207,164),(207,189,237),(244,192,207),(161,220,217)]
+PALETTE = [(182,224,246),(212,202,243),(208,201,244),(174,188,246),(201,219,249),(183,211,248),(196,226,210),(189,200,246),(205,235,179)]
 ACTIVE_TASKS = (2,3,4,5,6,17)
 
 
@@ -94,9 +94,16 @@ def render(snapshot, active_room=None, trail=()):
             c=PALETTE[(rid-1)%len(PALETTE)] if rid else (190,199,210)
             if rid in snapshot['blocked']: c=(233,166,166)
             if rid==active_room: c=tuple(int(a*.72+b*.28) for a,b in zip(c,(116,71,220)))
-            if obstacle: c=tuple(max(0,x-60) for x in c)
+            if obstacle: c=tuple(max(0,x-30) for x in c)
             if rid in snapshot['rooms'] and not obstacle: rooms[rid].append((i%w,h-1-i//w))
         colors.append(c)
+    # Outline neighboring room boundaries without inventing wall geometry.
+    for i,v in enumerate(pixels):
+        rid=v>>8
+        if not rid: continue
+        x,y=i%w,i//w
+        if x==0 or y==0 or x==w-1 or y==h-1 or any(pixels[j]>>8!=rid for j in (i-1,i+1,i-w,i+w)):
+            colors[i]=(76,88,127)
     img=Image.new('RGB',(w,h)); img.putdata([c for y in range(h-1,-1,-1) for c in colors[y*w:(y+1)*w]])
     # Scale without resampling floor pixels, bounded to 1500px on longest side.
     scale=min(6, max(1, 1200//max(w,h)))

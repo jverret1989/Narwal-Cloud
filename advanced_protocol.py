@@ -3,6 +3,7 @@ Protocol reference: nadavbau/narwal-integration, MIT (2026 Nadav Baumer).
 No raw map or room names are included in diagnostics.
 """
 import struct
+import json
 import zlib
 from .live_protocol import fields, unframe, varint, pb_int, encode_varint
 
@@ -29,7 +30,21 @@ def reset_payload(code):
         raise ValueError('Unsupported reset item')
     return blob(1, pb_int(2, code))
 
-def decode_map(payload):
+# Upstream RoomInfo.type enum mapping (MIT attribution in LICENSE).
+ROOM_TYPES = {1:'Master bedroom',2:'Bedroom',3:'Living Room',4:'Kitchen',5:'Bathroom',6:'Toilet',7:'Dining room',8:'Dining room',9:'Balcony',10:'Utility room',11:'Study',12:'Nursery',13:'Recreation room',14:'Storage room',15:'Other'}
+
+def parse_room_overrides(value):
+    if not isinstance(value,str) or len(value)>20000:
+        raise ValueError('Invalid room overrides')
+    data=json.loads(value or '{}')
+    if not isinstance(data,dict): raise ValueError('Expected an object')
+    for mid,rooms in data.items():
+        if not mid.isascii() or not mid.isdecimal() or not 0<int(mid)<2**31 or str(int(mid))!=mid or not isinstance(rooms,dict): raise ValueError('Invalid map ID')
+        for rid,name in rooms.items():
+            if not rid.isascii() or not rid.isdecimal() or not 0<int(rid)<2**31 or str(int(rid))!=rid or not isinstance(name,str) or not 0<len(name.strip())<=100 or any(ord(c)<32 for c in name): raise ValueError('Invalid room ID or name')
+    return data
+
+def decode_map(payload, overrides=None):
     f = fields(unframe(payload))
     if first(f,1) != 1 or first(f,3) == 0:
         raise ValueError('Map not available or rejected')
@@ -46,7 +61,11 @@ def decode_map(payload):
         if type(rid) is not int or not 0 < rid < 2**31 or rid in rooms or len(rooms)>=250:
             raise ValueError('Invalid room ID')
         name = first(r,3,2,b'').decode('utf-8','replace').strip()[:100]
-        rooms[rid] = name or f'Room {rid}'
+        kind=first(r,2); instance=first(r,8,default=0)
+        fallback=ROOM_TYPES.get(kind, f'Room {rid}')
+        if kind in ROOM_TYPES and instance>1: fallback+=f' {instance}'
+        override=(overrides or {}).get(str(map_id),{}).get(str(rid))
+        rooms[rid] = (override.strip() if override else name or fallback)
     blocked=set()
     for w,b in m.get(9,[]):
         if w != 2: raise ValueError('Unknown restriction format')

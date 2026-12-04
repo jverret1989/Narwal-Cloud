@@ -6,6 +6,7 @@ from homeassistant import config_entries
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .advanced_protocol import parse_room_overrides
 from .cloud import CloudClient, CloudError
 from .const import (
     DEFAULT_REFRESH_MINUTES,
@@ -17,7 +18,7 @@ from .const import (
     OPTION_VACUUM_CONTROLS,
     OPTION_STATION_CONTROLS,
     OPTION_CLEANING_PREFERENCES,
-    OPTION_RESET, OPTION_MAP, OPTION_HISTORY, OPTION_MAP_AUTO, OPTION_MAP_CACHE,
+    OPTION_RESET, OPTION_MAP, OPTION_HISTORY, OPTION_MAP_AUTO, OPTION_MAP_CACHE, OPTION_ROOM_OVERRIDES,
     REGIONS,
 )
 
@@ -106,9 +107,15 @@ class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
+        errors = {}
         if user_input is not None:
+            try:
+                parse_room_overrides(user_input.get(OPTION_ROOM_OVERRIDES, "{}"))
+            except ValueError:
+                errors[OPTION_ROOM_OVERRIDES] = "invalid_room_overrides"
+        if user_input is not None and not errors:
             refresh_minutes = int(user_input[OPTION_REFRESH_MINUTES])
-            return self.async_create_entry(title="", data={**self.config_entry.options, OPTION_REFRESH_MINUTES: refresh_minutes, OPTION_LIVE_STATUS: user_input[OPTION_LIVE_STATUS], OPTION_VACUUM_CONTROLS: bool(user_input[OPTION_LIVE_STATUS] and user_input[OPTION_VACUUM_CONTROLS]), OPTION_STATION_CONTROLS: bool(user_input[OPTION_LIVE_STATUS] and user_input[OPTION_STATION_CONTROLS]), OPTION_CLEANING_PREFERENCES: bool(user_input[OPTION_LIVE_STATUS] and user_input[OPTION_CLEANING_PREFERENCES]), **{key: bool(user_input[OPTION_LIVE_STATUS] and user_input[key]) for key in (OPTION_RESET, OPTION_MAP, OPTION_HISTORY)}, **{key: bool(user_input[OPTION_LIVE_STATUS] and user_input[OPTION_MAP] and user_input[key]) for key in (OPTION_MAP_AUTO, OPTION_MAP_CACHE)}})
+            return self.async_create_entry(title="", data={**self.config_entry.options, OPTION_ROOM_OVERRIDES: user_input.get(OPTION_ROOM_OVERRIDES, "{}"), OPTION_REFRESH_MINUTES: refresh_minutes, OPTION_LIVE_STATUS: user_input[OPTION_LIVE_STATUS], OPTION_VACUUM_CONTROLS: bool(user_input[OPTION_LIVE_STATUS] and user_input[OPTION_VACUUM_CONTROLS]), OPTION_STATION_CONTROLS: bool(user_input[OPTION_LIVE_STATUS] and user_input[OPTION_STATION_CONTROLS]), OPTION_CLEANING_PREFERENCES: bool(user_input[OPTION_LIVE_STATUS] and user_input[OPTION_CLEANING_PREFERENCES]), **{key: bool(user_input[OPTION_LIVE_STATUS] and user_input[key]) for key in (OPTION_RESET, OPTION_MAP, OPTION_HISTORY)}, **{key: bool(user_input[OPTION_LIVE_STATUS] and user_input[OPTION_MAP] and user_input[key]) for key in (OPTION_MAP_AUTO, OPTION_MAP_CACHE)}})
 
         schema = vol.Schema(
             {
@@ -133,6 +140,7 @@ class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(OPTION_STATION_CONTROLS, default=self.config_entry.options.get(OPTION_STATION_CONTROLS, False)): bool,
                 vol.Required(OPTION_CLEANING_PREFERENCES, default=self.config_entry.options.get(OPTION_CLEANING_PREFERENCES, False)): bool,
                 **{vol.Required(key, default=self.config_entry.options.get(key, False)): bool for key in (OPTION_RESET, OPTION_MAP, OPTION_HISTORY, OPTION_MAP_AUTO, OPTION_MAP_CACHE)},
+                vol.Optional(OPTION_ROOM_OVERRIDES, default=(user_input or {}).get(OPTION_ROOM_OVERRIDES, self.config_entry.options.get(OPTION_ROOM_OVERRIDES, "{}"))): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
