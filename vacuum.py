@@ -56,6 +56,9 @@ class NarwalCloudVacuum(StateVacuumEntity):
         v = self.live.values()
         return {'robot_activity':v.get('activity'), 'battery_percentage':v.get('battery_percentage'),
                 'suction_level':v.get('fan_level'), 'mop_humidity':v.get('mop_humidity'),
+                'cleaning_area':v.get('cleaning_area'), 'cleaning_elapsed':v.get('cleaning_elapsed'),
+                'cleaning_progress':v.get('cleaning_progress'), 'station_activity':v.get('station_activity'),
+                'data_freshness':v.get('data_freshness'), 'maps_enabled':self.live.maps_enabled,
                 'start_behavior':'Resume paused or start eligible rooms' if self.live.maps_enabled else 'Resume paused cleaning only',
                 'rooms':self.live.map_snapshot['rooms'] if self.live.map_snapshot else {},
                 'map_id':self.live.map_snapshot['map_id'] if self.live.map_snapshot else None,

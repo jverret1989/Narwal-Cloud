@@ -41,7 +41,9 @@
           "cleaning_preferences": "Enable experimental cleaning preferences",
           "maintenance_resets": "Enable experimental maintenance reset buttons",
           "map_controls": "Enable experimental map and room cleaning",
-          "local_history": "Enable local observed cleaning history"
+          "local_history": "Enable local observed cleaning history",
+          "map_auto_refresh": "Automatically refresh map during cleaning (every 30 seconds)",
+          "map_cache": "Keep last floor map on disk (private home layout)"
         }
       }
     }

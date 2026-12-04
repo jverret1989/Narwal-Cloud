@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import ssl
 import time
@@ -14,9 +15,10 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 
 from .live_protocol import TOPICS, auth_frame, base_values, decode_response, decode_status, drying_values, cleaning_values, pb_int, pb_string
-from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, DOMAIN
+from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, DOMAIN, OPTION_MAP_AUTO, OPTION_MAP_CACHE
 from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, decode_map, render_png, start_payload, reset_payload, reset_item
 from .history_tracker import HistoryTracker
+from .map_renderer import render, normalized, ACTIVE_TASKS
 from .live_protocol import task_code
 from homeassistant.helpers.storage import Store
 from .control_protocol import COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload
@@ -80,6 +82,15 @@ class LiveStatus:
         self.map_snapshot = None
         self.map_png = None
         self.map_updated = None
+        self.map_auto = self.maps_enabled and bool(entry.options.get(OPTION_MAP_AUTO, False))
+        self.map_cache = self.maps_enabled and bool(entry.options.get(OPTION_MAP_CACHE, False))
+        self.map_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.map')
+        self.map_task = None
+        self.map_last_attempt = 0.0
+        self.map_trail = []
+        self.map_trail_key = None
+        self.map_cached = False
+        self.map_error = None
         self.history = HistoryTracker()
         self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
         self.control_responses = {topic + "/response" for topic in self.enabled_commands.values()}
@@ -98,6 +109,41 @@ class LiveStatus:
             if isinstance(data, dict) and isinstance(data.get('records'), list):
                 self.history = HistoryTracker(data['records'])
 
+    async def async_load_map(self):
+        if not self.map_cache:
+            await self.map_store.async_remove()
+            return
+        try:
+            data = await self.map_store.async_load()
+            if not isinstance(data, dict): return
+            png = base64.b64decode(data['png'], validate=True)
+            m = data['snapshot']
+            if len(png)>8_000_000 or not png.startswith(b'\x89PNG\r\n\x1a\n') or not isinstance(m,dict): return
+            m['rooms'] = {int(k):v for k,v in m['rooms'].items()}
+            if not isinstance(m['map_id'],int) or m['map_id']<=0: return
+            self.map_snapshot, self.map_png = m,png
+            self.map_updated = datetime.fromisoformat(data['updated'])
+            self.map_cached = True
+        except (ValueError, TypeError, KeyError, OSError):
+            _LOGGER.debug('Could not restore saved Narwal map')
+
+    def _save_map(self):
+        if self.map_cache and self.map_png:
+            self.map_store.async_delay_save(lambda: {'png':base64.b64encode(self.map_png).decode('ascii'), 'snapshot':self.map_snapshot, 'updated':self.map_updated.isoformat()}, 3)
+
+    async def _auto_map(self):
+        while not self.stop_event.is_set():
+            await asyncio.sleep(10)
+            now = time.monotonic()
+            if (not self.ready or not self.base_is_fresh() or self.control_lock.locked()
+                or task_code(self.base,1) not in (*ACTIVE_TASKS,10) or task_code(self.base,2)==1
+                or now-self.map_last_attempt<30): continue
+            try:
+                await self.async_fetch_map()
+            except HomeAssistantError:
+                self.map_error = 'Automatic map refresh failed; last map retained'
+                self.notify()
+
     def _history_observe(self):
         if not self.history_enabled or not self.base_is_fresh():
             return
@@ -108,15 +154,23 @@ class LiveStatus:
 
     def start(self):
         self.task = self.entry.async_create_background_task(self.hass, self._run(), 'narwal MQTT status')
+        if self.map_auto:
+            self.map_task = self.entry.async_create_background_task(self.hass, self._auto_map(), 'narwal map refresh')
 
     async def stop(self):
         self.stop_event.set()
         self.changed.set()
+        if self.map_task:
+            self.map_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.map_task
         if self.task:
             with suppress(asyncio.CancelledError):
                 await self.task
         if self.history_store:
             await self.history_store.async_save({"records":self.history.records})
+        if self.map_cache and self.map_png:
+            await self.map_store.async_save({"png":base64.b64encode(self.map_png).decode("ascii"), "snapshot":self.map_snapshot, "updated":self.map_updated.isoformat()})
 
     def add_listener(self, listener):
         self.listeners.add(listener)
@@ -217,6 +271,9 @@ class LiveStatus:
     def _store_base(self, data):
         if self.base and any(self.base.get('robot_task_status_fields', {}).get(key) != data.get('robot_task_status_fields', {}).get(key) for key in ('1','12')):
             self.working, self.work_at = {}, 0.0
+        if task_code(data,1) in ACTIVE_TASKS and task_code(self.base,1) not in (*ACTIVE_TASKS,10):
+            self.map_trail = []
+            self.map_trail_key = None
         self.base, self.base_at = data, time.monotonic()
         self.base_confirmed = True
         self.last_base_update = datetime.now(timezone.utc).isoformat()
@@ -387,16 +444,31 @@ class LiveStatus:
         return base
 
     async def _fetch_map_locked(self):
+        self.map_last_attempt = time.monotonic()
         raw = await self._exchange(MAP_TOPIC)
         try:
             snapshot = await self.hass.async_add_executor_job(decode_map, raw)
-            png = await self.hass.async_add_executor_job(render_png, snapshot)
-        except (ValueError, TypeError, OverflowError, IndexError) as err:
-            raise HomeAssistantError('Narwal map response could not be decoded.') from None
-        # Keep only room metadata and the rendered image, not raw geometry.
-        self.map_snapshot = {k:snapshot[k] for k in ('map_id','rooms','blocked')}
+            key = (snapshot['map_id'],snapshot['width'],snapshot['height'],snapshot['left'],snapshot['bottom'],snapshot['rotation'])
+            trail = list(self.map_trail) if self.map_trail_key==key else []
+            active = None
+            if self.base_is_fresh() and self.base.get('map_id') == snapshot['map_id'] and task_code(self.base,1) in ACTIVE_TASKS:
+                if self.work_at and time.monotonic()-self.work_at<=WORK_MAX_AGE:
+                    active = self.working.get('cleaning_zone_id')
+                pos = normalized(snapshot,snapshot.get('robot'))
+                if pos is not None and (not trail or pos != trail[-1]): trail.append(pos)
+            trail = trail[-180:]
+            png, metadata = await self.hass.async_add_executor_job(render,snapshot,active,trail)
+        except (ValueError, TypeError, OverflowError, IndexError, OSError, KeyError) as err:
+            self.map_error = 'Map rendering failed; last map retained'
+            self.notify()
+            raise HomeAssistantError('Narwal map response could not be rendered.') from None
+        self.map_trail, self.map_trail_key = trail,key
+        self.map_snapshot = {**{k:snapshot[k] for k in ('map_id','rooms','blocked')}, **metadata}
         self.map_png = png
         self.map_updated = datetime.now(timezone.utc)
+        self.map_cached = False
+        self.map_error = None
+        self._save_map()
         self.notify()
         return self.map_snapshot
 

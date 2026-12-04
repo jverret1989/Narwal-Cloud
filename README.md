@@ -1,10 +1,18 @@
 # Narwal - Cloud
 
-**Release: v0.9.0**
+**Release: v0.9.1**
 
 Independent Home Assistant custom integration for Narwal cloud consumable counters and diagnostics. Tested by the initial user on a Narwal Flow 2 in Home Assistant. Other models, long-running polling and recovery have not yet been broadly verified. This is an unofficial community integration.
 
 The integration was previously named Narwal Maintenance. Its internal domain remains `narwal_maintenance` to preserve configuration and entity identifiers.
+
+## What's new in v0.9.1 — enhanced floor map
+
+- The v0.9.0 static map was verified on the initial user's Flow 2. v0.9.1 adds room labels (custom name or room ID), colored active room highlighting when matching telemetry is available, red restricted rooms and supported region polygons, reported dock/robot markers, and higher-resolution nearest-neighbor rendering. The raw map orientation is unchanged. Position and region coordinates still need to be checked on Flow 2; missing or out-of-bounds coordinates are omitted. No map edits are sent.
+- Enable **Automatically refresh map during cleaning (every 30 seconds)** to request a read-only snapshot while the robot is actively cleaning or returning. It skips busy command locks, paused and idle tasks; there is no automatic wake. Failed refreshes keep the previous map. The purple trail is a bounded set of observed robot position samples (not an exact continuous route). It resets for a new observed cleaning task or a changed map geometry. Manual refresh remains available.
+- Enable **Keep last floor map on disk (private home layout)** to persist the last rendered PNG and room metadata in Home Assistant's local storage. Both options default off. A restored map is marked cached and retains its original timestamp; turning caching or maps off, or removing the config entry, removes this stored copy. Home Assistant's Recorder and backups may retain earlier map metadata independently. The raw compressed map is not saved or included in shared diagnostics. Fresh map and status validation remain required for every new room clean.
+- Image attributes now expose normalized room label centers for a separate custom card (`Narwal Cloud Card` v0.1.0), along with map timestamp, optional robot/dock positions and cached state. Existing unique IDs, HACS root layout, history and controls remain unchanged. Pillow is required for map rendering.
+- Test the enhanced renderer and room selection manually. Offline validation uses synthetic map data; physical robot positions, active room, and commands are not confirmed by the new code yet.
 
 ## What's new in v0.9.0 (combined v0.7–0.9 milestones)
 
@@ -38,7 +46,7 @@ data:
 - Sessions are inferred from received task transitions. A record finalizes when idle is observed after a cleaning task; this does not establish that a job was successful. Area and duration are maximum observed robot counters, not estimated wall time. Missed telemetry or counter resets can undercount; partial sessions are flagged, and active sessions are not persisted during restart. No background commands are required. Totals cover retained records, not all-time robot usage.
 
 ### Verification
-Offline syntax/JSON checks and synthetic protocol/history tests; no live runtime or new physical command tests. Reference: `nadavbau/narwal-integration` (MIT). Existing release notes below describe historical behavior; where different, v0.9.0 behavior above takes precedence.
+Offline syntax/JSON checks and synthetic protocol/history tests; no live runtime or new physical command tests. Reference: `nadavbau/narwal-integration` (MIT). Existing release notes below describe historical behavior; where different, v0.9.1 behavior above takes precedence.
 
 ## What's new in v0.6.0
 

@@ -56,7 +56,8 @@ def decode_map(payload):
             if not rid or rid not in rooms: raise ValueError('Unresolved room restriction')
             blocked.add(rid)
         elif mode!=0: raise ValueError('Unknown restriction mode')
-    return {'map_id':map_id,'rooms':rooms,'blocked':sorted(blocked),'width':first(m,4),
+    from .map_renderer import geometry
+    return {**geometry(m),'map_id':map_id,'rooms':rooms,'blocked':sorted(blocked),'width':first(m,4),
             'height':first(m,5),'grid':first(m,17,2,b''),'format':first(m,18),'rotation':first(m,25,default=0)}
 
 def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2, passes=1):

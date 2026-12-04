@@ -29,5 +29,7 @@ class NarwalMapImage(ImageEntity):
     @property
     def extra_state_attributes(self):
         m=self.live.map_snapshot
-        return {'map_id':m['map_id'],'rooms':m['rooms'],'excluded_room_ids':m['blocked']} if m else None
+        return {'map_id':m['map_id'],'rooms':m['rooms'],'excluded_room_ids':m['blocked'],
+                **{k:m.get(k) for k in ('room_centers','image_width','image_height','robot_position','dock_position','active_room_id')},
+                'cached_map':self.live.map_cached,'map_error':self.live.map_error,'auto_refresh':self.live.map_auto} if m else None
     async def async_image(self):return self.live.map_png

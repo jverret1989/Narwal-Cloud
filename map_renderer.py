@@ -1,0 +1,134 @@
+"""Bounded static-grid map renderer with room hit points and sampled positions.
+Coordinates use the raw grid orientation, consistent with v0.9.0.
+Protocol reference: nadavbau/narwal-integration (MIT; attribution in LICENSE).
+"""
+import math
+import struct
+import zlib
+from io import BytesIO
+from collections import defaultdict
+from PIL import Image, ImageDraw, ImageFont
+from .advanced_protocol import first
+from .live_protocol import fields, varint
+
+PALETTE = [(167,207,241),(190,225,194),(243,207,164),(207,189,237),(244,192,207),(161,220,217)]
+ACTIVE_TASKS = (2,3,4,5,6,17)
+
+
+def signed32(n):
+    return None if n is None else (n & 0xffffffff) - (2**32 if n & 0x80000000 else 0)
+
+
+def float_field(f,n):
+    value=first(f,n,5)
+    if value is None: return None
+    value=struct.unpack('<f',value)[0]
+    return value if math.isfinite(value) else None
+
+
+def point(raw):
+    if not raw: return None
+    f=fields(raw); x,y=float_field(f,1),float_field(f,2)
+    return (x,y) if x is not None and y is not None else None
+
+
+def pose(raw):
+    if not raw: return None
+    f=fields(raw); xy=point(first(f,1,2))
+    return xy if xy is not None else None
+
+
+def geometry(m):
+    border=fields(first(m,6,2,b''))
+    left,bottom=signed32(first(border,3)),signed32(first(border,1))
+    # Proto3 may omit zero-valued border coordinates; use zero only when border exists.
+    if first(m,6,2) is not None:
+        left=0 if left is None else left; bottom=0 if bottom is None else bottom
+    regions=[]
+    for wire,raw in m.get(9,[]):
+        if wire != 2: continue
+        f=fields(raw)
+        if first(f,5,default=0)!=0: continue
+        pts=[point(b) for w,b in f.get(1,[]) if w==2]
+        if 3<=len(pts)<=500 and all(p is not None for p in pts) and len(regions)<100:
+            regions.append(pts)
+    return {'left':left,'bottom':bottom,'station':pose(first(m,8,2)),
+            'robot':pose(first(m,24,2)), 'regions':regions}
+
+
+def grid_pixels(snapshot):
+    w,h=snapshot['width'],snapshot['height']; compressed=snapshot['grid']
+    if not isinstance(w,int) or not isinstance(h,int) or not 0<w<=1500 or not 0<h<=1500 or w*h>750000 or not compressed:
+        raise ValueError('Map dimensions or grid unsupported')
+    if snapshot['format'] not in (None,0,3): raise ValueError('Map format unsupported')
+    d=zlib.decompressobj(47); raw=d.decompress(compressed,w*h*6+32)
+    if not d.eof or d.unconsumed_tail: raise ValueError('Invalid compressed map')
+    packed=first(fields(raw),1,2)
+    if packed is None: raise ValueError('Missing grid')
+    result=[]; pos=0
+    while pos<len(packed) and len(result)<w*h:
+        v,pos=varint(packed,pos); result.append(v)
+    if pos!=len(packed) or len(result)!=w*h: raise ValueError('Grid length mismatch')
+    return result
+
+
+def normalized(snapshot, xy):
+    if xy is None or snapshot['left'] is None or snapshot['bottom'] is None: return None
+    w,h=snapshot['width'],snapshot['height']
+    if not w or not h: return None
+    x,y=xy[0]-snapshot['left'],xy[1]-snapshot['bottom']
+    if not 0<=x<w or not 0<=y<h: return None
+    return (round((x+.5)/w,6),round((h-y-.5)/h,6))
+
+
+def render(snapshot, active_room=None, trail=()):
+    """Return PNG and normalized room label positions, in the same image space."""
+    w,h=snapshot['width'],snapshot['height']; pixels=grid_pixels(snapshot)
+    colors=[]; rooms=defaultdict(list)
+    for i,v in enumerate(pixels):
+        rid=v>>8; obstacle=bool(v&16)
+        if v==0: c=(246,247,250)
+        elif v==32: c=(220,225,230)
+        elif v==40: c=(115,123,135)
+        else:
+            c=PALETTE[(rid-1)%len(PALETTE)] if rid else (190,199,210)
+            if rid in snapshot['blocked']: c=(233,166,166)
+            if rid==active_room: c=tuple(int(a*.72+b*.28) for a,b in zip(c,(116,71,220)))
+            if obstacle: c=tuple(max(0,x-60) for x in c)
+            if rid in snapshot['rooms'] and not obstacle: rooms[rid].append((i%w,h-1-i//w))
+        colors.append(c)
+    img=Image.new('RGB',(w,h)); img.putdata([c for y in range(h-1,-1,-1) for c in colors[y*w:(y+1)*w]])
+    # Scale without resampling floor pixels, bounded to 1500px on longest side.
+    scale=min(6, max(1, 1200//max(w,h)))
+    img=img.resize((w*scale,h*scale),Image.Resampling.NEAREST)
+    W,H=img.size; draw=ImageDraw.Draw(img,'RGBA')
+    def px(p): return (round(p[0]*(W-1)),round(p[1]*(H-1)))
+    for region in snapshot.get('regions',[]):
+        points=[normalized(snapshot,p) for p in region]
+        if all(p is not None for p in points):
+            poly=[px(p) for p in points]; draw.polygon(poly,fill=(220,61,61,65),outline=(165,45,45,200),width=max(1,scale//2))
+    # Observed samples only; dots avoid implying a known route between readings.
+    for p in trail[-180:]:
+        x,y=px(p); r=max(2,scale//2+1); draw.ellipse((x-r,y-r,x+r,y+r),fill=(109,72,194,185))
+    centers={}; font_size=max(10,min(19,round(min(W,H)/27)))
+    try: font=ImageFont.truetype('DejaVuSans.ttf',font_size)
+    except OSError: font=ImageFont.load_default(size=font_size)
+    for rid,pts in rooms.items():
+        cx=sum(x for x,y in pts)/len(pts); cy=sum(y for x,y in pts)/len(pts)
+        x,y=min(pts,key=lambda p:(p[0]-cx)**2+(p[1]-cy)**2)
+        norm=((x+.5)/w,(y+.5)/h); centers[str(rid)]=[round(a,6) for a in norm]
+        label=snapshot['rooms'][rid][:32]; X,Y=px(norm)
+        bb=draw.textbbox((0,0),label,font=font,anchor='lt'); tw,th=bb[2]-bb[0],bb[3]-bb[1]
+        X=max(tw/2+3,min(W-tw/2-3,X)); Y=max(th/2+3,min(H-th/2-3,Y))
+        draw.rounded_rectangle((X-tw/2-3,Y-th/2-3,X+tw/2+3,Y+th/2+3),radius=4,fill=(255,255,255,205))
+        draw.text((X,Y),label,font=font,anchor='mm',fill=(37,43,59,255))
+    station=normalized(snapshot,snapshot.get('station')); robot=normalized(snapshot,snapshot.get('robot'))
+    r=max(5,min(12,scale*2))
+    if station:
+        x,y=px(station); draw.rounded_rectangle((x-r,y-r,x+r,y+r),radius=3,fill=(51,63,78,255),outline='white',width=2)
+    if robot:
+        x,y=px(robot); draw.ellipse((x-r,y-r,x+r,y+r),fill=(255,255,255,255),outline=(105,63,202,255),width=3)
+        draw.ellipse((x-2,y-2,x+2,y+2),fill=(105,63,202,255))
+    out=BytesIO(); img.save(out,format='PNG')
+    return out.getvalue(), {'room_centers':centers,'image_width':W,'image_height':H,
+                           'robot_position':robot,'dock_position':station,'active_room_id':active_room}

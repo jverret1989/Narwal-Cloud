@@ -32,6 +32,11 @@ async def async_setup_entry(hass, entry):
         from .live import LiveStatus
         coordinator.live = LiveStatus(hass, entry, coordinator)
         await coordinator.live.async_load_history()
+        await coordinator.live.async_load_map()
+    else:
+        from homeassistant.helpers.storage import Store
+        from .const import DOMAIN
+        await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.map').async_remove()
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     coordinator.platforms = platforms(entry)
     await hass.config_entries.async_forward_entry_setups(entry, coordinator.platforms)
@@ -56,3 +61,4 @@ async def async_remove_entry(hass, entry):
     from homeassistant.helpers.storage import Store
     from .const import DOMAIN
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history').async_remove()
+    await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.map').async_remove()
