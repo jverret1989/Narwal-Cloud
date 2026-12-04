@@ -14,8 +14,8 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 
 from .live_protocol import TOPICS, auth_frame, base_values, decode_response, decode_status, drying_values, cleaning_values, pb_int, pb_string
-from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS
-from .control_protocol import COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result
+from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES
+from .control_protocol import COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,7 +65,10 @@ class LiveStatus:
         self.refresh_auth = False
         self.controls_enabled = bool(entry.options.get(OPTION_VACUUM_CONTROLS, False))
         self.station_controls_enabled = bool(entry.options.get(OPTION_STATION_CONTROLS, False))
-        self.enabled_commands = {**(VACUUM_COMMANDS if self.controls_enabled else {}), **(STATION_COMMANDS if self.station_controls_enabled else {})}
+        self.preferences_enabled = bool(entry.options.get(OPTION_CLEANING_PREFERENCES, False))
+        self.enabled_commands = {**(VACUUM_COMMANDS if self.controls_enabled else {}),
+                                 **(STATION_COMMANDS if self.station_controls_enabled else {}),
+                                 **(PREFERENCE_COMMANDS if self.preferences_enabled else {})}
         self.control_responses = {topic + "/response" for topic in self.enabled_commands.values()}
         self.control_subscriptions = set()
         self.control_lock = asyncio.Lock()
@@ -117,6 +120,7 @@ class LiveStatus:
             if success:
                 self.control_subscriptions.add(topic)
             self.changed.set()
+            self.notify()
             return
         if success:
             self.subscriptions.add(topic)
@@ -255,7 +259,7 @@ class LiveStatus:
             self.pending = None
             self.last_error = 'Status request could not be sent'
 
-    async def _exchange(self, topic):
+    async def _exchange(self, topic, request=b''):
         """Send one request; require an exact response topic and correlation."""
         if not self.ready or self.client is None or self.stop_event.is_set():
             raise HomeAssistantError('Narwal MQTT is not connected.')
@@ -269,7 +273,7 @@ class LiveStatus:
         future = self.loop.create_future()
         self.control_pending = (response, correlation, future)
         try:
-            result = self.client.publish(self.prefix+topic, auth_frame(self.cloud.user_uuid), qos=0, properties=props)
+            result = self.client.publish(self.prefix+topic, auth_frame(self.cloud.user_uuid) + request, qos=0, properties=props)
             if result.rc != mqtt.MQTT_ERR_SUCCESS:
                 raise HomeAssistantError('Narwal request could not be sent.')
             try:
@@ -282,9 +286,18 @@ class LiveStatus:
         finally:
             self.control_pending = None
 
-    async def async_control(self, command):
+    def preference_available(self, command):
+        topic = self.enabled_commands.get(command)
+        return bool(self.preferences_enabled and topic and topic + '/response' in self.control_subscriptions
+                    and self.base_is_fresh() and command_allowed(command, self.base)[0])
+
+    async def async_control(self, command, value=None):
         if command not in self.enabled_commands:
             raise ServiceValidationError('This Narwal control is not enabled.')
+        try:
+            payload = command_payload(command, value)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from None
         async with self.control_lock:
             # Avoid using cached state to authorize actions. No wake or retry.
             self.pending = None
@@ -295,22 +308,35 @@ class LiveStatus:
             allowed, reason = command_allowed(command, base)
             if not allowed:
                 raise ServiceValidationError(reason)
-            self.control_last_result = {'command': command, 'outcome': 'pending'}
+            if command in PREFERENCE_COMMANDS and base.get(PREFERENCE_FIELDS[command]) == PREFERENCE_OPTIONS[command][value]:
+                self.control_last_result = {'command': command, 'requested_value': value, 'outcome': 'already_set'}
+                self.notify()
+                return
+            self.control_last_result = {'command': command, 'outcome': 'pending', **({'requested_value': value} if value is not None else {})}
             try:
-                reply = await self._exchange(COMMANDS[command])
+                reply = await self._exchange(COMMANDS[command], payload)
             except HomeAssistantError:
-                self.control_last_result = {'command': command, 'outcome': 'unconfirmed'}
+                self.control_last_result = {'command': command, 'outcome': 'unconfirmed', **({'requested_value': value} if value is not None else {})}
                 raise
-            self.control_last_result = {'command': command, **reply}
+            self.control_last_result = {'command': command, **reply, **({'requested_value': value} if value is not None else {})}
             if reply.get('result_code') != 1:
                 raise HomeAssistantError(f"Narwal rejected {command} (result {reply.get('result_code')}).")
             # Re-read state once, but never resend a physical action.
             await asyncio.sleep(2)
+            after = None
             if self.ready and not self.stop_event.is_set():
                 try:
-                    await self._exchange(REQUEST)
+                    after = await self._exchange(REQUEST)
                 except HomeAssistantError:
                     self.last_error = 'Command acknowledged; status refresh failed'
+            if command in PREFERENCE_COMMANDS:
+                # Never set an optimistic value: require a successful readback.
+                verified = bool(after and after.get('result_code') == 1 and
+                    (after.get('base_status') or {}).get(PREFERENCE_FIELDS[command]) == PREFERENCE_OPTIONS[command][value])
+                self.control_last_result['outcome'] = 'confirmed' if verified else 'acknowledged_not_verified'
+                self.notify()
+                if not verified:
+                    raise HomeAssistantError('Narwal acknowledged the preference but its new value was not verified. Check the app before retrying.')
             self.notify()
 
     async def _wait(self, seconds):
@@ -419,5 +445,5 @@ class LiveStatus:
                 'last_message':self.last_message,'message_counts':dict(self.message_counts),
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
                 'status_requests':self.status_requests,'values':self.values(),
-                'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
+                'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'preferences_enabled':self.preferences_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
                 'last_control_result':self.control_last_result}

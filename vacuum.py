@@ -2,7 +2,7 @@
 from homeassistant.components.vacuum import StateVacuumEntity, VacuumActivity, VacuumEntityFeature
 from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN
-from .control_protocol import activity_name
+from .control_protocol import activity_name, PREFERENCE_OPTIONS
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -20,6 +20,9 @@ class NarwalCloudVacuum(StateVacuumEntity):
 
     def __init__(self, coordinator):
         self.live = coordinator.live
+        if self.live.preferences_enabled:
+            self._attr_supported_features = self._attr_supported_features | VacuumEntityFeature.FAN_SPEED
+            self._attr_fan_speed_list = list(PREFERENCE_OPTIONS['set_fan_level'])
         identifier = f'{coordinator.client.region}:{coordinator.device_id}'
         self._attr_unique_id = f'{identifier}:cloud_vacuum'
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN,identifier)})
@@ -45,6 +48,14 @@ class NarwalCloudVacuum(StateVacuumEntity):
         return {'robot_activity':v.get('activity'), 'battery_percentage':v.get('battery_percentage'),
                 'suction_level':v.get('fan_level'), 'mop_humidity':v.get('mop_humidity'),
                 'start_behavior':'Resume paused cleaning only'}
+
+    @property
+    def fan_speed(self):
+        value = self.live.values().get('fan_level')
+        return value if self.live.preferences_enabled and value in PREFERENCE_OPTIONS['set_fan_level'] else None
+
+    async def async_set_fan_speed(self, fan_speed, **kwargs):
+        await self.live.async_control('set_fan_level', fan_speed)
 
     async def async_start(self):
         await self.live.async_control('resume')

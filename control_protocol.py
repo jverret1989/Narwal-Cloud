@@ -3,13 +3,21 @@
 Protocol reference: nadavbau/narwal-integration (MIT, Nadav Baumer).
 Flow 2 physical command compatibility has not yet been verified.
 """
-from .live_protocol import fields, unframe, task_code
+from .live_protocol import fields, unframe, task_code, pb_int
 
 VACUUM_COMMANDS = {'locate':'common/yell', 'pause':'task/pause', 'resume':'task/resume',
             'stop':'task/force_end', 'dock':'supply/recall'}
 STATION_COMMANDS = {'wash_mop':'supply/wash_mop', 'dry_mop':'supply/dry_mop',
                     'wash_and_dry_mop':'supply/wash_and_dry_mop', 'empty_dustbin':'supply/dust_gathering'}
-COMMANDS = {**VACUUM_COMMANDS, **STATION_COMMANDS}
+PREFERENCE_COMMANDS = {'set_fan_level': 'clean/set_fan_level',
+                       'set_mop_humidity': 'clean/set_mop_humidity'}
+PREFERENCE_OPTIONS = {
+    'set_fan_level': {'Quiet': 1, 'Normal': 2, 'Strong': 3, 'Deep': 4, 'Max': 5},
+    'set_mop_humidity': {'Dry': 1, 'Normal': 2, 'Wet': 3},
+}
+PREFERENCE_FIELDS = {'set_fan_level': 'fan_level_code',
+                     'set_mop_humidity': 'mop_humidity_code'}
+COMMANDS = {**VACUUM_COMMANDS, **STATION_COMMANDS, **PREFERENCE_COMMANDS}
 CLEANING = frozenset({2,3,4,5,6,17})
 
 
@@ -19,12 +27,35 @@ def decode_command_result(payload):
             'unified_error_code': next((v for w,v in f.get(2,[]) if w == 0), None)}
 
 
+def command_payload(command, value=None):
+    """Encode only allowlisted settings; no free-form MQTT payloads."""
+    if command in PREFERENCE_COMMANDS:
+        options = PREFERENCE_OPTIONS[command]
+        if not isinstance(value, str) or value not in options:
+            raise ValueError('Unsupported Narwal cleaning preference.')
+        # Field 1 is the enum; field 3 = SET_VALUE (3), not relative up/down.
+        return pb_int(1, options[value]) + pb_int(3, 3)
+    if command not in COMMANDS or value is not None:
+        raise ValueError('Unsupported Narwal command or value.')
+    return b''
+
+
 def command_allowed(command, base):
     task = task_code(base,1)
     paused = task_code(base,2) == 1
     station = base.get('station_contact_code')
     if command not in COMMANDS:
         return False, 'Unsupported Narwal command.'
+    if command in PREFERENCE_COMMANDS:
+        if task not in CLEANING or paused or station != 1:
+            return False, 'Cleaning preferences require an active, unpaused, undocked cleaning task.'
+        if command == 'set_fan_level' and task == 3:
+            return False, 'Suction cannot be adjusted during a mop-only task.'
+        if command == 'set_mop_humidity' and task == 2:
+            return False, 'Mop humidity cannot be adjusted during a vacuum-only task.'
+        if base.get(PREFERENCE_FIELDS[command]) not in PREFERENCE_OPTIONS[command].values():
+            return False, 'The robot has not reported a recognized value for this preference.'
+        return True, ''
     if command in STATION_COMMANDS:
         if task != 1 or paused or station not in (2,3):
             return False, 'Station actions require a confirmed idle, docked robot.'

@@ -1,10 +1,17 @@
 # Narwal - Cloud
 
-**Release: v0.5.0**
+**Release: v0.6.0**
 
 Independent Home Assistant custom integration for Narwal cloud consumable counters and diagnostics. Tested by the initial user on a Narwal Flow 2 in Home Assistant. Other models, long-running polling and recovery have not yet been broadly verified. This is an unofficial community integration.
 
 The integration was previously named Narwal Maintenance. Its internal domain remains `narwal_maintenance` to preserve configuration and entity identifiers.
+
+## What's new in v0.6.0
+
+- Optional cleaning preference dropdowns: **Suction preference** (Quiet, Normal, Strong, Deep, Max) and **Mop humidity preference** (Dry, Normal, Wet). Enable **experimental cleaning preferences** in Configure with live MQTT enabled. Native vacuum fan-speed control is also exposed if vacuum controls are enabled. Existing read-only sensors remain separate.
+- Commands use the upstream `clean/set_fan_level` and `clean/set_mop_humidity` protobuf schemas. Each change requires a freshly requested status, an active compatible unpaused, undocked cleaning task, a recognized current preference, and a matching correlated acknowledgment. A subsequent read-only request checks the new setting. Values are never optimistically overwritten. No action is sent if the requested value is already reported. Rejected or unconfirmed changes raise a Home Assistant error; do not blindly retry.
+- Dropdowns intentionally become unavailable when idle, docked, paused, or telemetry is stale, and on incompatible cleaning modes (vacuum-only for mop humidity, mop-only for suction). The read-only status sensors continue to show reported values. No preference is queued for a future run; no settings are sent on startup. Smart cleaning or multi-phase jobs may override or reject preferences. Flow 2 setting changes are not live-verified; compare with the official app before automating. No additional configuration writes, start-clean, map, reset or firmware commands added.
+- Existing options, unique IDs, root-level HACS layout, and branding preserved. Two new select entities when enabled; native fan-speed feature does not add an entity.
 
 ## What's new in v0.5.0
 
@@ -86,7 +93,7 @@ If you already installed this component manually or via HACS, keep its existing 
 
 ## Notes
 
-- The integration is read-only unless experimental vacuum or station controls are explicitly enabled.
+- The integration is read-only unless experimental vacuum, station controls or cleaning preferences are explicitly enabled.
 - Polling too aggressively may not provide additional value for maintenance counters; a longer interval is usually recommended.
 - Credentials are stored in Home Assistant's config entry. Protect your HA backups.
 
