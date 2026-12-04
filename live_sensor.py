@@ -15,7 +15,7 @@ SPECS = (
     ('fan_level','Suction level','mdi:fan',None,None,False),
     ('mop_humidity','Mop humidity','mdi:water-percent',None,None,False),
     ('dust_box_state','Dust box status','mdi:delete-outline',None,None,True),
-    ('station_bag_code','Station bag status code','mdi:delete-variant',None,None,True),
+    ('station_bag_code','Station bag status','mdi:delete-variant',None,None,True),
     ('drying_elapsed','Mop drying elapsed','mdi:timer-outline',SensorDeviceClass.DURATION,UnitOfTime.SECONDS,False),
     ('drying_total','Mop drying total','mdi:timer-outline',SensorDeviceClass.DURATION,UnitOfTime.SECONDS,False),
     ('drying_remaining','Mop drying remaining','mdi:timer-sand',SensorDeviceClass.DURATION,UnitOfTime.SECONDS,False),
@@ -51,7 +51,15 @@ class LiveSensor(SensorEntity):
 
     @property
     def native_value(self):
-        return self.live.values().get(self.key)
+        values = self.live.values()
+        return values.get('station_bag_status' if self.key == 'station_bag_code' else self.key)
+
+    @property
+    def extra_state_attributes(self):
+        if self.key != 'station_bag_code':
+            return None
+        code = self.live.values().get('station_bag_code')
+        return {'raw_code': code, 'interpretation': 'Narwal protocol label; physical bag detection not verified on Flow 2'} if code is not None else None
 
     @property
     def available(self):

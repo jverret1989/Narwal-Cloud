@@ -386,8 +386,9 @@ class LiveStatus:
         now = time.monotonic()
         if self.ready and self.base_at and now-self.base_at<=BASE_MAX_AGE:
             result.update(base_values(self.base))
-            if self.work_at and now-self.work_at<=WORK_MAX_AGE:
-                result.update(drying_values(self.base,self.working))
+            # Idle zeroes depend on fresh base status, not working-status pushes.
+            working = self.working if self.work_at and now-self.work_at<=WORK_MAX_AGE else {}
+            result.update(drying_values(self.base, working))
         return result
 
     def diagnostics(self):

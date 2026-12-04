@@ -156,6 +156,9 @@ ENUMS = {
     'charging_status_code': {0:'Unspecified',1:'Charging',2:'Discharging',3:'Not charging',4:'Full',5:'Battery protection'},
 }
 
+# Upstream protocol labels; physical interpretation is not verified for Flow 2.
+STATION_BAG_STATUS = {0:'Unspecified',1:'Installed',2:'Not installed',3:'Replacement suggested',4:'Abnormal'}
+
 def task_code(data, key):
     values = data.get('robot_task_status_fields', {}).get(str(key), [])
     return values[-1] if values else None
@@ -175,11 +178,15 @@ def base_values(data):
     if task_code(data,2) == 1:
         state = f'Paused ({state})' if state else 'Paused'
     result['activity'] = state
-    # These are intentionally raw until Flow 2 semantics are verified.
+    # Preserve the numeric code in diagnostics alongside the protocol label.
     result['station_bag_code'] = data.get('station_bag_code')
+    result['station_bag_status'] = enum_label(STATION_BAG_STATUS, result['station_bag_code'])
     return result
 
 def drying_values(base, working):
+    # Only a confirmed idle task can establish zero without working telemetry.
+    if task_code(base,1) == 1 and task_code(base,2) != 1:
+        return {'drying_elapsed':0, 'drying_total':0, 'drying_remaining':0, 'drying_progress':0}
     if task_code(base,1) != 14 or task_code(base,12) != 4:
         return {}
     elapsed, total = working.get('drying_time_raw'), working.get('total_drying_time_raw')

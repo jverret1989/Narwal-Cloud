@@ -1,10 +1,15 @@
 # Narwal - Cloud
 
-**Release: v0.4.0**
+**Release: v0.4.1**
 
 Independent Home Assistant custom integration for Narwal cloud consumable counters and diagnostics. Tested by the initial user on a Narwal Flow 2 in Home Assistant. Other models, long-running polling and recovery have not yet been broadly verified. This is an unofficial community integration.
 
 The integration was previously named Narwal Maintenance. Its internal domain remains `narwal_maintenance` to preserve configuration and entity identifiers.
+
+## What's new in v0.4.1
+
+- Station bag status now displays the protocol label (0 Unspecified, 1 Installed, 2 Not installed, 3 Replacement suggested, 4 Abnormal). The original entity unique ID is unchanged; `raw_code` is available as an attribute. Unknown values display as `Unknown (code)`. These labels are not verified as physical bag detection on Flow 2 and should not be used as a definitive installation warning. Automations comparing the old numeric state must be updated.
+- All four drying metrics show zero when fresh base status confirms idle, even if no working-status messages are arriving. During drying, real counters still require fresh working status. Other tasks, missing counters and stale or disconnected telemetry remain unavailable. No changes to polling, availability timeouts or controls.
 
 ## What's new in v0.4.0
 
@@ -23,7 +28,7 @@ The integration was previously named Narwal Maintenance. Its internal domain rem
 - Maintenance REST polling remains independent. Existing IDs are unchanged.
 - Updated high-contrast wordmark branding.
 
-Live status has been confirmed using standalone probes on a US Flow 2. The v0.3 live sensors were verified on the initial user's Flow 2 in Home Assistant; extended reconnect behavior and other robot models are not yet live-tested. MQTT broker mappings are available for US, EU, IL and CN; other regions retain maintenance functionality. No wake, start, stop, dock or settings commands are sent. Drying metrics are available only during confirmed mop drying and with fresh working-status messages; if the robot sleeps or stops broadcasting, live values may become unavailable. The raw station-bag code is not interpreted as a physical fullness or replacement signal. Review redacted diagnostics when troubleshooting.
+Live status has been confirmed using standalone probes on a US Flow 2. The v0.3 live sensors were verified on the initial user's Flow 2 in Home Assistant; extended reconnect behavior and other robot models are not yet live-tested. MQTT broker mappings are available for US, EU, IL and CN; other regions retain maintenance functionality. No wake, start, stop, dock or settings commands are sent. Drying metrics use fresh working status during confirmed mop drying and show zero during confirmed idle. If the robot sleeps or stops broadcasting, live values may become unavailable. The station bag protocol label and raw code are not verified as physical fullness or replacement signals on Flow 2. Review redacted diagnostics when troubleshooting.
 
 ## What's new in v0.2.1
 
