@@ -51,6 +51,22 @@ class NarwalCloudVacuum(StateVacuumEntity):
         value = activity_name(self.live.base)
         return VacuumActivity(value) if value else None
 
+    def _settings_entities(self):
+        if not self.live.settings_enabled or not self.hass:
+            return []
+        from homeassistant.helpers import entity_registry as er
+        from .settings_protocol import SPECS
+        registry=er.async_get(self.hass)
+        prefix=self._attr_unique_id.removesuffix(':cloud_vacuum')
+        result=[]
+        for key,(_,_,name,group,icon,kind) in SPECS.items():
+            if key not in self.live.settings_seen or not self.live.setting_supported(key): continue
+            domain='switch' if kind is bool else 'number' if kind is int else 'select'
+            entity_id=registry.async_get_entity_id(domain,DOMAIN,prefix+':setting:'+key)
+            if entity_id and not registry.async_get(entity_id).disabled_by:
+                result.append({'entity':entity_id,'name':name,'group':group,'icon':icon})
+        return result
+
     @property
     def extra_state_attributes(self):
         v = self.live.values()
@@ -64,6 +80,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'data_freshness':v.get('data_freshness'), 'maps_enabled':self.live.maps_enabled,
                 'station_controls_enabled':self.live.station_controls_enabled,
                 'preferences_enabled':self.live.preferences_enabled,
+                'settings_enabled':self.live.settings_enabled, 'settings_entities':self._settings_entities(),
                 'capabilities':dict(self.live.capability_flags),
                 'capability_status':self.live.capability_info()['status'],
                 'start_behavior':'Resume paused or start eligible rooms' if self.live.maps_enabled else 'Resume paused cleaning only',

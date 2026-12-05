@@ -22,6 +22,8 @@ from .capabilities import FEATURE_TOPIC, decode_features, command_supported, cap
 from .map_renderer import render, normalized, ACTIVE_TASKS
 from .display_map import DISPLAY_TOPIC, decode_display, project
 from .live_protocol import task_code
+from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, decode_config, encode_setting
+from .const import OPTION_SETTINGS
 from homeassistant.helpers.storage import Store
 from .control_protocol import COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -113,8 +115,18 @@ class LiveStatus:
         self.capability_updated = None
         self.capability_error = None
         self.capability_task = None
+        self.settings_enabled = bool(entry.options.get(OPTION_SETTINGS, False))
+        self.settings_values = {}
+        self.settings_seen = set()
+        self.settings_fields = []
+        self.settings_updated = None
+        self.settings_at = 0.0
+        self.settings_error = None
+        self.settings_task = None
         self.control_responses = {topic + "/response" for topic in self.enabled_commands.values()}
         self.control_responses.add(FEATURE_TOPIC + '/response')
+        if self.settings_enabled:
+            self.control_responses.update({GET_CONFIG+'/response', SET_CONFIG+'/response'})
         if self.maps_enabled:
             self.control_responses.update({MAP_TOPIC+'/response', START_TOPIC+'/response'})
         if self.resets_enabled:
@@ -205,15 +217,112 @@ class LiveStatus:
             with suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self.stop_event.wait(), 10)
 
+    def setting_supported(self,key):
+        gate = FEATURE_GATES.get(key)
+        return key in SPECS and (not gate or self.capability_flags.get(gate) is not False)
+
+    def settings_available(self,key):
+        return bool(self.settings_enabled and self.ready and self.settings_at
+                    and time.monotonic()-self.settings_at <= 1200
+                    and key in self.settings_seen and self.setting_supported(key))
+
+    def settings_write_ready(self,key):
+        return bool(self.settings_available(key) and SET_CONFIG+'/response' in self.control_subscriptions
+                    and self.base_is_fresh() and task_code(self.base,1)==1
+                    and task_code(self.base,2)!=1 and self.base.get('station_contact_code') in (2,3)
+                    and not self.base.get('parallel_task_unknown')
+                    and not any(t!=1 for t in self.base.get('parallel_tasks',[])))
+
+    async def _read_settings_locked(self):
+        try:
+            result = await self._exchange(GET_CONFIG)
+        except HomeAssistantError:
+            self.settings_error = 'No valid configuration reply'
+            self.notify()
+            raise
+        self.settings_values = result['values']
+        self.settings_seen.update(self.settings_values)
+        self.settings_fields = result['fields']
+        self.settings_updated = datetime.now(timezone.utc).isoformat()
+        self.settings_at = time.monotonic()
+        self.settings_error = None
+        self.notify()
+        return self.settings_values
+
+    async def async_refresh_settings(self):
+        if not self.settings_enabled:
+            raise ServiceValidationError('Robot settings are not enabled.')
+        async with self.control_lock:
+            return await self._read_settings_locked()
+
+    async def _poll_settings(self):
+        next_attempt=0.0
+        while not self.stop_event.is_set():
+            if (self.base_is_fresh() and not self.control_lock.locked()
+                    and time.monotonic() >= next_attempt
+                    and (not self.settings_at or time.monotonic()-self.settings_at>=900)
+                    and GET_CONFIG+'/response' in self.control_subscriptions):
+                next_attempt=time.monotonic()+120
+                try:
+                    await self.async_refresh_settings()
+                except HomeAssistantError:
+                    pass
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self.stop_event.wait(),10)
+
+    async def async_set_setting(self,key,value):
+        if not self.settings_enabled or not self.setting_supported(key) or key not in self.settings_seen:
+            raise ServiceValidationError('Setting not enabled or not yet reported by this device.')
+        try:
+            payload=encode_setting(key,value)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from None
+        async with self.control_lock:
+            before=await self._read_settings_locked()
+            if not self.setting_supported(key):
+                raise ServiceValidationError('Setting explicitly unsupported.')
+            # A previously reported bool or zero-valued volume may disappear on the wire.
+            # Do not assume a default; permit an explicit write only to a known setting.
+            if before.get(key) == value and key in before:
+                return
+            await self._fresh_idle()
+            self.control_last_result={'command':'set_config','setting':key,'outcome':'pending'}
+            try:
+                reply=await self._exchange(SET_CONFIG,payload)
+            except HomeAssistantError:
+                self.settings_at=0.0
+                self.control_last_result['outcome']='unconfirmed'
+                self.notify()
+                raise
+            if reply.get('result_code')!=1:
+                self.control_last_result['outcome']='rejected'
+                self.notify()
+                raise HomeAssistantError('Narwal rejected setting change.')
+            self.settings_at=0.0
+            self.control_last_result['outcome']='acknowledged_not_verified'
+            self.notify()
+            await asyncio.sleep(2)
+            after=await self._read_settings_locked()
+            if key not in after or after[key]!=value:
+                raise HomeAssistantError('Narwal acknowledged the change, but read-back did not explicitly confirm it. Check the app before retrying.')
+            self.control_last_result['outcome']='confirmed'
+            self.notify()
+
     def start(self):
         self.task = self.entry.async_create_background_task(self.hass, self._run(), 'narwal MQTT status')
         self.capability_task = self.entry.async_create_background_task(self.hass, self._discover_capabilities(), 'narwal feature discovery')
+        if self.settings_enabled:
+            self.settings_task = self.entry.async_create_background_task(self.hass,self._poll_settings(),'narwal config discovery')
         if self.map_auto:
             self.map_task = self.entry.async_create_background_task(self.hass, self._auto_map(), 'narwal map refresh')
 
     async def stop(self):
         self.stop_event.set()
         self.changed.set()
+        if self.settings_task:
+            self.settings_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.settings_task
         if self.capability_task:
             self.capability_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -248,6 +357,7 @@ class LiveStatus:
         self.connected = success
         self.ready = False
         self.base_confirmed = False
+        self.settings_at = 0.0
         self.subscriptions.clear()
         self.control_subscriptions.clear()
         self.display_subscribed = False
@@ -296,7 +406,7 @@ class LiveStatus:
             expected_topic, expected_corr, future = self.control_pending
             if topic == expected_topic and corr == expected_corr and not future.done():
                 try:
-                    decoded = (payload if topic == MAP_TOPIC + "/response" else decode_features(payload) if topic == FEATURE_TOPIC + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload))
+                    decoded = (payload if topic == MAP_TOPIC + "/response" else decode_features(payload) if topic == FEATURE_TOPIC + "/response" else decode_config(payload) if topic == GET_CONFIG + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload))
                     if topic == RESPONSE and decoded.get("result_code") == 1 and decoded.get("base_status"):
                         self._store_base(decoded["base_status"])
                     future.set_result(decoded)
@@ -472,7 +582,7 @@ class LiveStatus:
             if result.rc != mqtt.MQTT_ERR_SUCCESS:
                 raise HomeAssistantError('Narwal request could not be sent.')
             try:
-                decoded = await asyncio.wait_for(future, 30 if topic == MAP_TOPIC else 20)
+                decoded = await asyncio.wait_for(future, 30 if topic in (MAP_TOPIC, GET_CONFIG) else 20)
             except asyncio.TimeoutError:
                 decoded = None
             if decoded is None:
@@ -785,4 +895,4 @@ class LiveStatus:
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
                 'status_requests':self.status_requests,'values':self.values(), 'capabilities': self.capability_info(),
                 'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'preferences_enabled':self.preferences_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
-                'last_control_result':self.control_last_result, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'map_payload_fields':self.map_field_summary, 'display_map_subscription':self.display_subscribed, 'display_map_messages':self.display_count, 'display_trajectory_bytes':self.display_trajectory_bytes, 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}
+                'last_control_result':self.control_last_result, 'robot_settings':{'enabled':self.settings_enabled,'values':dict(self.settings_values),'fields':list(self.settings_fields),'last_success':self.settings_updated,'last_error':self.settings_error}, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'map_payload_fields':self.map_field_summary, 'display_map_subscription':self.display_subscribed, 'display_map_messages':self.display_count, 'display_trajectory_bytes':self.display_trajectory_bytes, 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}

@@ -12,6 +12,7 @@ SPECS = (
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
+    discover_settings(entry,async_add_entities,'select',RobotSettingSelect)
     if coordinator.live and coordinator.live.preferences_enabled:
         async_add_entities([CleaningPreference(coordinator, *spec) for spec in SPECS])
 
@@ -46,3 +47,10 @@ class CleaningPreference(SelectEntity):
 
     async def async_select_option(self, option):
         await self.live.async_control(self.command, option)
+
+from .settings_entity import SettingMixin, discover_settings
+
+class RobotSettingSelect(SettingMixin, SelectEntity):
+    @property
+    def current_option(self): return self.reported_value
+    async def async_select_option(self,option): await self.live.async_set_setting(self.key,option)
