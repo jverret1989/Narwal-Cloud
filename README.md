@@ -1,3 +1,7 @@
+# v0.13.1 — compact Clean tab (bundled card v0.8.1)
+
+Cleaning preferences are hidden until a room is selected, expand on first selection, and can be collapsed to a summary. Clearing selection or changing the map resets the panel. Preferences are hidden while the robot is not idle; existing cleaning commands, plans, options and entity IDs are unchanged. No new YAML or separate card installation is required.
+
 # v0.13.0 — local cleaning plans (bundled card v0.8.0)
 
 Enable **Enable local cleaning shortcuts and schedules (Home Assistant runs enabled schedules)** in the integration options. Requires live MQTT, experimental vacuum controls, and map/room cleaning. The new **Plans** tab automatically appears on the bundled card. Refresh the map first. Existing card YAML and entity IDs are retained; no separate frontend installation is needed.
