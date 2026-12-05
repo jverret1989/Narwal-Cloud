@@ -45,6 +45,8 @@ async def async_setup_entry(hass, entry):
         coordinator.live = LiveStatus(hass, entry, coordinator)
         await coordinator.live.async_load_history()
         await coordinator.live.async_load_map()
+        if coordinator.live.plans:
+            await coordinator.live.plans.load()
     else:
         from homeassistant.helpers.storage import Store
         from .const import DOMAIN
@@ -58,9 +60,16 @@ async def async_setup_entry(hass, entry):
 
 
 async def async_unload_entry(hass, entry):
+    live = entry.runtime_data.live
+    if live and live.plans:
+        live.plans.stopping = True
     unloaded = await hass.config_entries.async_unload_platforms(entry, entry.runtime_data.platforms)
-    if unloaded and entry.runtime_data.live:
-        await entry.runtime_data.live.stop()
+    if unloaded and live:
+        await live.stop()
+    elif live and live.plans:
+        live.plans.stopping = False
+        if live.plans.task and live.plans.task.done():
+            live.plans.start()
     return unloaded
 
 
@@ -74,3 +83,4 @@ async def async_remove_entry(hass, entry):
     from .const import DOMAIN
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history').async_remove()
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.map').async_remove()
+    await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.plans').async_remove()

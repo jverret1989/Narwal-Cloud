@@ -1,3 +1,31 @@
+# v0.13.0 — local cleaning plans (bundled card v0.8.0)
+
+Enable **Enable local cleaning shortcuts and schedules (Home Assistant runs enabled schedules)** in the integration options. Requires live MQTT, experimental vacuum controls, and map/room cleaning. The new **Plans** tab automatically appears on the bundled card. Refresh the map first. Existing card YAML and entity IDs are retained; no separate frontend installation is needed.
+
+Create up to 20 plans per robot. Select rooms in cleaning order, choose cleaning mode, suction, mop humidity and 1 or 2 passes. Save as a manual shortcut, or choose one or more weekdays and a local time (24-hour HH:MM). Weekly schedules default to disabled and must be explicitly enabled. Run, edit, pause/enable or delete plans from the card. Saving or enabling a plan in its scheduled minute will not immediately start it. Acknowledged means the start command was accepted, not that the clean completed.
+
+The scheduler runs on Home Assistant, not in the Narwal app. It checks the current local minute, persists and verifies each attempt before issuing a start, and does not catch up or retry missed/failed/unconfirmed occurrences. Same-minute overlapping schedules are skipped after the first saved plan; a command already in progress causes the scheduled attempt to be skipped. Repeated daylight-saving minutes do not run twice. HA must be running and MQTT reachable; all starts reuse the existing fresh idle/docked, current map ID, eligible room and water-tank checks. The stored plans are retained across restarts and while the option is disabled; re-enabling the option resumes any previously enabled schedules. Removing the integration removes its plan storage. Disable equivalent official Narwal app schedules if migrating to avoid duplicate cleans. Plan metadata (including room IDs and names) is visible in vacuum entity attributes and may be recorded by HA or included in backups; it is not added to downloadable integration diagnostics.
+
+### Automation/script example
+
+Use the actual vacuum entity ID and plan ID (from the `local_plans` attribute in Developer Tools > States). A disabled weekly schedule remains runnable manually or from an HA automation. This uses the existing `vacuum.send_command` action and the same guarded start path as the card.
+
+```yaml
+action: vacuum.send_command
+target:
+  entity_id: vacuum.your_narwal_cloud_vacuum
+data:
+  command: run_plan
+  params:
+    id: YOUR_PLAN_ID
+```
+
+The other supported commands are `save_plan` (params `plan` and optional `id`), `enable_plan` (params `id`, `enabled` boolean), and `delete_plan` (params `id`). Save payloads contain `name`, `map_id`, ordered `rooms` (integer IDs), `mode` (Vacuum, Mop, Vacuum and mop, Vacuum then mop), `fan` (1–5), `humidity` (1–3), `passes` (1 or 2), `days` (0 Monday to 6 Sunday), `time` (HH:MM or null), `enabled` (boolean). Manual plans use empty days, null time and false enabled. The backend validates and persists these values; arbitrary MQTT is not exposed.
+
+This release does not import official Narwal shortcuts/schedules, run when HA is offline, create native HA automation entities, change floors automatically, or retry failed starts. Python/JS syntax, mocked schedule lifecycle, validation, same-minute overlap, repeated DST minute, duplicate prevention after reload, busy lock, no catch-up and disk-write failure tests passed. Chromium tested create/edit/pause/enable/run/delete and service payloads using simulated HA states. No real HA runtime or physical scheduled clean was tested. Start with a manual plan and then one near-term schedule while supervising the robot.
+
+---
+
 ## v0.12.0 — experimental advanced settings (bundled card v0.7.0)
 
 Based on a successful read-only `config/get` test on Flow 2 Compact Station. Enable **Enable experimental robot and dock settings** in the integration options (requires live MQTT). A fresh configuration read automatically discovers up to 21 native switch, select and number entities, grouped into Dock, Robot and Carpet settings in the bundled card. Existing card YAML works without new settings entity mappings; optionally use the card editor's auto-fill to configure the Refresh robot settings button. Settings refresh every 15 minutes when fresh robot status and an MQTT response subscription are available, or manually via the button. No configuration changes are sent automatically.

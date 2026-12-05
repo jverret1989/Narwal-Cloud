@@ -81,6 +81,9 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'station_controls_enabled':self.live.station_controls_enabled,
                 'preferences_enabled':self.live.preferences_enabled,
                 'settings_enabled':self.live.settings_enabled, 'settings_entities':self._settings_entities(),
+                'local_plans_enabled':self.live.plans is not None,
+                'local_plans':self.live.plans.attributes() if self.live.plans else [],
+                'local_plans_error':self.live.plans.error if self.live.plans else None,
                 'capabilities':dict(self.live.capability_flags),
                 'capability_status':self.live.capability_info()['status'],
                 'start_behavior':'Resume paused or start eligible rooms' if self.live.maps_enabled else 'Resume paused cleaning only',
@@ -128,6 +131,10 @@ class NarwalCloudVacuum(StateVacuumEntity):
         await self.live.async_start_clean(rooms,expected_map_id=ids[0][0])
 
     async def async_send_command(self,command,params=None,**kwargs):
+        if command in ('save_plan','delete_plan','enable_plan','run_plan'):
+            if self.live.plans is None:
+                raise ServiceValidationError('Enable local cleaning plans first.')
+            return await self.live.plans.command(command,params)
         if command != 'clean_rooms' or not isinstance(params,dict):
             raise ServiceValidationError('Use clean_rooms with a params dictionary containing room IDs.')
         rooms=params.get('rooms')

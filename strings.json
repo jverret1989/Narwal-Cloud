@@ -45,7 +45,8 @@
           "map_auto_refresh": "Automatically refresh map during cleaning (every 30 seconds)",
           "map_cache": "Keep last floor map on disk (private home layout)",
           "room_name_overrides": "Room name overrides (optional JSON: map ID \u2192 room ID \u2192 name)",
-          "advanced_settings": "Enable experimental robot and dock settings"
+          "advanced_settings": "Enable experimental robot and dock settings",
+          "local_plans": "Enable local cleaning shortcuts and schedules (Home Assistant runs enabled schedules)"
         }
       }
     },

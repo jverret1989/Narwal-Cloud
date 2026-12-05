@@ -23,7 +23,7 @@ from .map_renderer import render, normalized, ACTIVE_TASKS
 from .display_map import DISPLAY_TOPIC, decode_display, project
 from .live_protocol import task_code
 from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, decode_config, encode_setting
-from .const import OPTION_SETTINGS
+from .const import OPTION_SETTINGS, OPTION_PLANS
 from homeassistant.helpers.storage import Store
 from .control_protocol import COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -115,6 +115,10 @@ class LiveStatus:
         self.capability_updated = None
         self.capability_error = None
         self.capability_task = None
+        self.plans = None
+        if self.maps_enabled and self.controls_enabled and entry.options.get(OPTION_PLANS, False):
+            from .local_plans import LocalPlans
+            self.plans = LocalPlans(self)
         self.settings_enabled = bool(entry.options.get(OPTION_SETTINGS, False))
         self.settings_values = {}
         self.settings_seen = set()
@@ -313,10 +317,14 @@ class LiveStatus:
         self.capability_task = self.entry.async_create_background_task(self.hass, self._discover_capabilities(), 'narwal feature discovery')
         if self.settings_enabled:
             self.settings_task = self.entry.async_create_background_task(self.hass,self._poll_settings(),'narwal config discovery')
+        if self.plans:
+            self.plans.start()
         if self.map_auto:
             self.map_task = self.entry.async_create_background_task(self.hass, self._auto_map(), 'narwal map refresh')
 
     async def stop(self):
+        if self.plans:
+            await self.plans.stop()
         self.stop_event.set()
         self.changed.set()
         if self.settings_task:
