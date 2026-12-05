@@ -20,6 +20,7 @@ from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, decode_map, 
 from .history_tracker import HistoryTracker
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .map_renderer import render, normalized, ACTIVE_TASKS
+from .display_map import DISPLAY_TOPIC, decode_display, project
 from .live_protocol import task_code
 from homeassistant.helpers.storage import Store
 from .control_protocol import COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload
@@ -94,6 +95,17 @@ class LiveStatus:
         self.map_trail_key = None
         self.map_cached = False
         self.map_error = None
+        self.display_grid = None
+        self.display_key = None
+        self.display_position = None
+        self.display_trail = []
+        self.display_at = 0.0
+        self.display_stamp = None
+        self.display_room = None
+        self.display_count = 0
+        self.display_trajectory_bytes = 0
+        self.display_subscribed = False
+        self.map_field_summary = {}
         self.history = HistoryTracker()
         self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
         self.capability_flags = {}
@@ -238,6 +250,8 @@ class LiveStatus:
         self.base_confirmed = False
         self.subscriptions.clear()
         self.control_subscriptions.clear()
+        self.display_subscribed = False
+        self.display_at = 0.0
         self._cancel_control()
         self.connection_state = 'Subscribing' if success else 'Disconnected'
         if not success:
@@ -248,6 +262,9 @@ class LiveStatus:
 
     def _subscribed(self, client, topic, success):
         if client is not self.client or not self.connected:
+            return
+        if topic == DISPLAY_TOPIC:
+            self.display_subscribed = success
             return
         if topic in self.control_responses:
             if success:
@@ -271,6 +288,9 @@ class LiveStatus:
 
     def _message(self, client, topic, payload, corr):
         if client is not self.client or not self.connected or self.stop_event.is_set():
+            return
+        if topic == DISPLAY_TOPIC:
+            self._display_message(payload)
             return
         if self.control_pending is not None:
             expected_topic, expected_corr, future = self.control_pending
@@ -314,12 +334,47 @@ class LiveStatus:
         except (ValueError, TypeError, OverflowError, IndexError):
             self.decode_errors += 1
 
+    def _display_message(self, payload):
+        # DisplayMap does not include a map id; accept only against a recent
+        # matching base-status map and an actual current static map snapshot.
+        try:
+            data=decode_display(payload)
+            self.display_count+=1
+            self.display_trajectory_bytes=max(self.display_trajectory_bytes,data['trajectory_bytes'])
+            now=time.monotonic()
+            if (not self.map_auto or not self.base_is_fresh() or now-self.base_at>30
+                or self.map_cached or not self.map_snapshot or not self.display_grid
+                or self.base.get('map_id')!=self.map_snapshot['map_id']
+                or task_code(self.base,1) not in (*ACTIVE_TASKS,10)
+                or data['map_type'] not in (None,0,2) or now-self.display_at<2): return
+            if data['timestamp'] and self.display_stamp and data['timestamp']<=self.display_stamp: return
+            pos=project(data['position'], self.display_grid, self.map_snapshot.get('vector_map'))
+            if pos is None: return
+            self.display_position=pos
+            if not self.display_trail or pos!=self.display_trail[-1]: self.display_trail=(self.display_trail+[pos])[-180:]
+            self.display_room=data['room'] if data['room'] in self.map_snapshot['rooms'] else None
+            self.display_at=now
+            self.display_stamp=data['timestamp']
+            self.notify()
+        except (ValueError, TypeError, OverflowError, IndexError, KeyError):
+            self.decode_errors+=1
+
+    def display_overlay(self):
+        if (self.display_at and time.monotonic()-self.display_at<=15 and self.base_is_fresh()
+                and self.map_snapshot and self.base.get('map_id')==self.map_snapshot['map_id']
+                and task_code(self.base,1) in (*ACTIVE_TASKS,10)):
+            return {'position':self.display_position,'trail':self.display_trail,'room':self.display_room}
+        return None
+
     def _store_base(self, data):
         if self.base and any(self.base.get('robot_task_status_fields', {}).get(key) != data.get('robot_task_status_fields', {}).get(key) for key in ('1','12')):
             self.working, self.work_at = {}, 0.0
         if task_code(data,1) in ACTIVE_TASKS and task_code(self.base,1) not in (*ACTIVE_TASKS,10):
             self.map_trail = []
             self.map_trail_key = None
+            self.display_trail = []
+            self.display_at = 0.0
+            self.display_stamp = None
         self.base, self.base_at = data, time.monotonic()
         self.base_confirmed = True
         self.last_base_update = datetime.now(timezone.utc).isoformat()
@@ -347,7 +402,7 @@ class LiveStatus:
             success = not reason.is_failure
             self._dispatch(self._connection, c, success, reason.value in (134,135))
             if success:
-                for topic in (*TOPICS, RESPONSE, *sorted(self.control_responses)):
+                for topic in (*TOPICS, RESPONSE, *sorted(self.control_responses), *((DISPLAY_TOPIC,) if self.map_auto else ())):
                     rc, mid = c.subscribe(prefix + topic, qos=1)
                     if rc == mqtt.MQTT_ERR_SUCCESS:
                         pending_subs[mid] = topic
@@ -362,7 +417,7 @@ class LiveStatus:
                 topic = msg.topic[len(prefix):]
                 if len(msg.payload) > (2_000_000 if topic == MAP_TOPIC+"/response" else 65536):
                     return
-                if topic in (*TOPICS, RESPONSE, *self.control_responses):
+                if topic in (*TOPICS, RESPONSE, *self.control_responses) or (self.map_auto and topic==DISPLAY_TOPIC):
                     corr = getattr(msg.properties,'CorrelationData',None)
                     self._dispatch(self._message,c,topic,bytes(msg.payload),bytes(corr) if corr is not None else None)
         def on_disconnect(c, userdata, flags, reason, props):
@@ -512,6 +567,14 @@ class LiveStatus:
             raise HomeAssistantError('Narwal map response could not be rendered.') from None
         self.map_trail, self.map_trail_key = trail,key
         self.map_snapshot = {**{k:snapshot[k] for k in ('map_id','rooms','blocked')}, **metadata}
+        new_key=(key,tuple((metadata.get('vector_map') or {}).get('view_box',[])))
+        if self.display_key!=new_key:
+            self.display_trail=[]
+            self.display_at=0.0
+            self.display_stamp=None
+        self.display_key=new_key
+        self.display_grid=(snapshot['width'],snapshot['height'],snapshot['left'],snapshot['bottom'])
+        self.map_field_summary=snapshot.get('opaque_fields',{})
         self.map_png = png
         self.map_updated = datetime.now(timezone.utc)
         self.map_cached = False
@@ -722,4 +785,4 @@ class LiveStatus:
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
                 'status_requests':self.status_requests,'values':self.values(), 'capabilities': self.capability_info(),
                 'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'preferences_enabled':self.preferences_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
-                'last_control_result':self.control_last_result, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}
+                'last_control_result':self.control_last_result, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'map_payload_fields':self.map_field_summary, 'display_map_subscription':self.display_subscribed, 'display_map_messages':self.display_count, 'display_trajectory_bytes':self.display_trajectory_bytes, 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}

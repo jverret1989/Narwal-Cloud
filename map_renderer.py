@@ -53,8 +53,27 @@ def geometry(m):
         pts=[point(b) for w,b in f.get(1,[]) if w==2]
         if 3<=len(pts)<=500 and all(p is not None for p in pts) and len(regions)<100:
             regions.append(pts)
+    walls=[]
+    for wire,raw in m.get(50,[])[:100]:
+        if wire!=2: continue
+        f=fields(raw); a,b=point(first(f,2,2)),point(first(f,3,2))
+        if a is not None and b is not None and a!=b: walls.append([a,b])
+    # Field 51 is an explicit no-carpet area, NOT a carpet detection.
+    no_carpet=[]
+    for wire,raw in m.get(51,[])[:100]:
+        if wire!=2: continue
+        pts=[]
+        for w,b in fields(raw).get(2,[])[:500]:
+            if w!=2: continue
+            f=fields(b); x,y=signed32(first(f,1,default=0)),signed32(first(f,2,default=0))
+            pts.append((x,y))
+        if len(pts)>=3: no_carpet.append(pts)
+    # Presence/counts only: never expose raw home geometry in diagnostics.
+    opaque={name:{'count':len(m.get(n,[])), 'bytes':sum(len(b) for w,b in m.get(n,[]) if w==2)}
+            for n,name in ((13,'trajectory'),(14,'robot_trajectory'),(26,'carpets'),(31,'trajectory_infos'),(32,'vision_data'),(38,'room_contours'),(43,'trajectory_arcs'))}
     return {'left':left,'bottom':bottom,'station':pose(first(m,8,2)),
-            'robot':pose(first(m,24,2)), 'regions':regions}
+            'robot':pose(first(m,24,2)), 'regions':regions, 'walls':walls,
+            'no_carpet':no_carpet, 'opaque_fields':opaque}
 
 
 def grid_pixels(snapshot):
@@ -115,6 +134,12 @@ def render(snapshot, active_room=None, trail=()):
         points=[normalized(snapshot,p) for p in region]
         if all(p is not None for p in points):
             poly=[px(p) for p in points]; draw.polygon(poly,fill=(220,61,61,65),outline=(165,45,45,200),width=max(1,scale//2))
+    for wall in snapshot.get('walls',[]):
+        points=[normalized(snapshot,p) for p in wall]
+        if all(p is not None for p in points): draw.line([px(p) for p in points],fill=(190,50,67,240),width=max(2,scale//2))
+    for region in snapshot.get('no_carpet',[]):
+        points=[normalized(snapshot,p) for p in region]
+        if all(p is not None for p in points): draw.polygon([px(p) for p in points],fill=(72,144,190,35),outline=(72,144,190,180),width=max(1,scale//2))
     # Observed samples only; dots avoid implying a known route between readings.
     for p in trail[-180:]:
         x,y=px(p); r=max(2,scale//2+1); draw.ellipse((x-r,y-r,x+r,y+r),fill=(109,72,194,185))
@@ -144,7 +169,7 @@ def render(snapshot, active_room=None, trail=()):
         xs,ys=zip(*occupied)
         padding=max(18,round(min(W,H)*.045))
         ext=[px(p) for p in [station,robot,*trail[-180:],*centers.values()] if p is not None]+label_bounds
-        for region in snapshot.get('regions',[]):
+        for region in [*snapshot.get('regions',[]),*snapshot.get('walls',[]),*snapshot.get('no_carpet',[])]:
             ext.extend(px(n) for q in region if (n:=normalized(snapshot,q)) is not None)
         x0=int(max(0,min([min(xs)*scale]+[x for x,y in ext])-padding))
         y0=int(max(0,min([min(ys)*scale]+[y for x,y in ext])-padding))
@@ -160,6 +185,12 @@ def render(snapshot, active_room=None, trail=()):
         points=[normalized(snapshot,p) for p in region]
         if all(p is not None for p in points): region_points.append([remap(p) for p in points])
     vector=build_vector(pixels,w,h,snapshot['rooms'],[x0/scale,y0/scale,(x1-x0)/scale,(y1-y0)/scale],region_points,[remap(p) for p in trail[-180:]])
+    if vector:
+        for key in ('walls','no_carpet'):
+            vector[key]=[]
+            for shape in snapshot.get(key,[]):
+                pts=[normalized(snapshot,q) for q in shape]
+                if all(q is not None for q in pts): vector[key].append([remap(q) for q in pts])
     img=img.crop((x0,y0,x1,y1))
     out=BytesIO(); img.save(out,format='PNG')
     return out.getvalue(), {'room_centers':{k:remap(v) for k,v in centers.items()},'image_width':img.width,'image_height':img.height,

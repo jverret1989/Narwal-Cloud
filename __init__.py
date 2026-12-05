@@ -23,6 +23,16 @@ def platforms(entry):
     return result
 
 
+async def async_setup(hass, config):
+    from .frontend import async_register_card
+    import logging
+    try:
+        await async_register_card(hass)
+    except (RuntimeError, OSError, AttributeError, ValueError):
+        logging.getLogger(__name__).exception("Unable to register bundled Narwal card; backend remains available")
+    return True
+
+
 async def async_setup_entry(hass, entry):
     coordinator = MaintenanceCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
