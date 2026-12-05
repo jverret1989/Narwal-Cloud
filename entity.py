@@ -6,6 +6,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, VERSION
+from .part_icons import part_icon
 
 
 class MaintenanceEntity(CoordinatorEntity):
@@ -41,6 +42,7 @@ class MaintenanceEntity(CoordinatorEntity):
             return None
         return {
             "component_code": item.code,
+            "part_icon": part_icon(item.code, item.name),
             "used_hours": item.used_hours,
             "total_hours": item.total_hours,
             "remaining_hours": item.remaining_hours,

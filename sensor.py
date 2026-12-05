@@ -2,6 +2,7 @@
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.const import PERCENTAGE, UnitOfTime
 from .entity import MaintenanceEntity, add_dynamic_entities
+from .part_icons import part_icon
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -23,7 +24,7 @@ class MaintenanceSensor(MaintenanceEntity, SensorEntity):
         self.metric = metric
         if metric == "remaining_percent":
             self._attr_native_unit_of_measurement = PERCENTAGE
-            self._attr_icon = "mdi:percent"
+            self._attr_icon = part_icon(item.code, item.name)
         else:
             self._attr_native_unit_of_measurement = UnitOfTime.HOURS
             self._attr_device_class = SensorDeviceClass.DURATION

@@ -18,6 +18,7 @@ from .live_protocol import TOPICS, auth_frame, base_values, decode_response, dec
 from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, DOMAIN, OPTION_MAP_AUTO, OPTION_MAP_CACHE
 from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, decode_map, render_png, start_payload, reset_payload, reset_item
 from .history_tracker import HistoryTracker
+from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .map_renderer import render, normalized, ACTIVE_TASKS
 from .live_protocol import task_code
 from homeassistant.helpers.storage import Store
@@ -95,7 +96,13 @@ class LiveStatus:
         self.map_error = None
         self.history = HistoryTracker()
         self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
+        self.capability_flags = {}
+        self.capability_fields = []
+        self.capability_updated = None
+        self.capability_error = None
+        self.capability_task = None
         self.control_responses = {topic + "/response" for topic in self.enabled_commands.values()}
+        self.control_responses.add(FEATURE_TOPIC + '/response')
         if self.maps_enabled:
             self.control_responses.update({MAP_TOPIC+'/response', START_TOPIC+'/response'})
         if self.resets_enabled:
@@ -154,14 +161,51 @@ class LiveStatus:
         if self.history.observe(self.base, working, datetime.now(timezone.utc)):
             self.history_store.async_delay_save(lambda: {'records':self.history.records}, 2)
 
+    def supports_command(self, command):
+        return command_supported(command, self.capability_flags)
+
+    def capability_info(self):
+        return {'status': capability_state(self.capability_flags, self.capability_updated),
+                'flags': dict(self.capability_flags), 'response_fields': list(self.capability_fields),
+                'last_success': self.capability_updated, 'last_error': self.capability_error}
+
+    async def _discover_capabilities(self):
+        # Read-only, no wake, no command retry; share the existing command lock.
+        next_attempt = 0.0
+        while not self.stop_event.is_set():
+            if (time.monotonic() >= next_attempt and self.base_is_fresh()
+                    and not self.control_lock.locked()):
+                next_attempt = time.monotonic() + 900
+                if FEATURE_TOPIC + '/response' not in self.control_subscriptions:
+                    self.capability_error = 'Feature response subscription unavailable'
+                else:
+                    try:
+                        async with self.control_lock:
+                            result = await self._exchange(FEATURE_TOPIC)
+                        self.capability_flags = result['flags']
+                        self.capability_fields = result['response_fields']
+                        self.capability_updated = datetime.now(timezone.utc).isoformat()
+                        self.capability_error = None
+                        next_attempt = time.monotonic() + 21600
+                    except HomeAssistantError:
+                        self.capability_error = 'No valid feature reply; previous flags retained'
+                self.notify()
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self.stop_event.wait(), 10)
+
     def start(self):
         self.task = self.entry.async_create_background_task(self.hass, self._run(), 'narwal MQTT status')
+        self.capability_task = self.entry.async_create_background_task(self.hass, self._discover_capabilities(), 'narwal feature discovery')
         if self.map_auto:
             self.map_task = self.entry.async_create_background_task(self.hass, self._auto_map(), 'narwal map refresh')
 
     async def stop(self):
         self.stop_event.set()
         self.changed.set()
+        if self.capability_task:
+            self.capability_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.capability_task
         if self.map_task:
             self.map_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -232,7 +276,7 @@ class LiveStatus:
             expected_topic, expected_corr, future = self.control_pending
             if topic == expected_topic and corr == expected_corr and not future.done():
                 try:
-                    decoded = payload if topic == MAP_TOPIC + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload)
+                    decoded = (payload if topic == MAP_TOPIC + "/response" else decode_features(payload) if topic == FEATURE_TOPIC + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload))
                     if topic == RESPONSE and decoded.get("result_code") == 1 and decoded.get("base_status"):
                         self._store_base(decoded["base_status"])
                     future.set_result(decoded)
@@ -388,13 +432,15 @@ class LiveStatus:
                     and self.base_is_fresh() and command_allowed(command, self.base)[0])
 
     async def async_control(self, command, value=None):
-        if command not in self.enabled_commands:
-            raise ServiceValidationError('This Narwal control is not enabled.')
+        if command not in self.enabled_commands or not self.supports_command(command):
+            raise ServiceValidationError('This Narwal control is not enabled or is explicitly unsupported.')
         try:
             payload = command_payload(command, value)
         except ValueError as err:
             raise ServiceValidationError(str(err)) from None
         async with self.control_lock:
+            if not self.supports_command(command):
+                raise ServiceValidationError('This Narwal control is explicitly unsupported.')
             # Avoid using cached state to authorize actions. No wake or retry.
             self.pending = None
             before = await self._exchange(REQUEST)
@@ -674,6 +720,6 @@ class LiveStatus:
         return {'connection':self.connection_state,'last_error':self.last_error,
                 'last_message':self.last_message,'message_counts':dict(self.message_counts),
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
-                'status_requests':self.status_requests,'values':self.values(),
+                'status_requests':self.status_requests,'values':self.values(), 'capabilities': self.capability_info(),
                 'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'preferences_enabled':self.preferences_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
                 'last_control_result':self.control_last_result, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}

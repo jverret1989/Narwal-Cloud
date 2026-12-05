@@ -1,3 +1,11 @@
+# Narwal - Cloud v0.10.0 — capability discovery
+
+With live MQTT enabled, the integration reads `common/get_feature_list` once fresh status is available. It refreshes every six hours after success, and retries failed discovery no more often than every 15 minutes while fresh status is available. No wake or physical command is sent. A timeout retains previously observed flags for the current runtime. Missing fields mean unknown. The new diagnostic sensor **Detected capabilities** exposes flags, field numbers, last success and last error; vacuum attributes also expose the flags. Explicit `single_dry_mop: false` disables the standalone dry button/command. Existing entities and opt-in settings are retained. Other flags are informational until verified; feature flags do not establish compatibility with every command or model. Maintenance counters expose semantic part icons; numeric part codes are not guessed.
+
+Schedule retrieval and official history import remain deferred. No full HA or physical test is implied.
+
+---
+
 # Narwal - Cloud v0.9.2 — room names and map styling
 
 Room labels prefer a user override scoped to the current map ID, then the reported custom name, then a known Narwal built-in room type (including its instance index). Unknown types retain `Room <id>`. Refresh the map after updating. This does not rename anything in Narwal's app.

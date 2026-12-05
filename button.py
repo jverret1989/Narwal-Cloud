@@ -51,7 +51,7 @@ class StationButton(ButtonEntity):
     @property
     def available(self):
         topic = self.live.enabled_commands.get(self.command)
-        return bool(self.live.ready and topic and topic + '/response' in self.live.control_subscriptions)
+        return bool(self.live.ready and topic and self.live.supports_command(self.command) and topic + '/response' in self.live.control_subscriptions)
 
     async def async_press(self):
         await self.live.async_control(self.command)

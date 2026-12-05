@@ -34,6 +34,7 @@ SPECS = (
     ('last_status_update','Last status update','mdi:clock-outline',SensorDeviceClass.TIMESTAMP,None,True),
     ('mqtt_reconnects','MQTT reconnect attempts','mdi:reload',None,None,True),
     ('mqtt_connection','MQTT connection','mdi:cloud-check-outline',None,None,True),
+    ('capabilities','Detected capabilities','mdi:list-status',None,None,True),
 )
 
 class LiveSensor(SensorEntity):
@@ -64,6 +65,8 @@ class LiveSensor(SensorEntity):
 
     @property
     def native_value(self):
+        if self.key == "capabilities":
+            return self.live.capability_info()["status"]
         values = self.live.values()
         value = values.get('station_bag_status' if self.key == 'station_bag_code' else self.key)
         if self.key == 'last_status_update' and value:
@@ -72,6 +75,8 @@ class LiveSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self):
+        if self.key == "capabilities":
+            return self.live.capability_info()
         values = self.live.values()
         if self.key in ('mqtt_connection','data_freshness','last_status_update','mqtt_reconnects'):
             return None
