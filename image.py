@@ -22,7 +22,7 @@ class NarwalMapImage(ImageEntity):
         self._attr_device_info=DeviceInfo(identifiers={(DOMAIN,ident)})
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
-        self.async_on_remove(self.live.add_listener(self.async_write_ha_state))
+        self.async_on_remove(self.live.add_map_listener(self.async_write_ha_state))
     @property
     def image_last_updated(self):return self.live.map_updated
     @property

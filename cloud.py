@@ -4,6 +4,8 @@ nadavbau/narwal-integration's cloud client (MIT projects).
 """
 from __future__ import annotations
 
+import asyncio
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any
 
@@ -94,6 +96,11 @@ class CloudClient:
         self.password = password
         self.token: str | None = None
         self.user_uuid: str | None = None
+        self._login_lock = asyncio.Lock()
+        self.auth_generation = 0
+        self.last_auth_at = None
+        self.auth_failures = 0
+        self.auth_state = "Not authenticated"
 
     async def _request(self, host: str, path: str, stage: str, *, payload: dict | None = None, authenticated: bool = False) -> Any:
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
@@ -115,29 +122,45 @@ class CloudClient:
             raise CloudError(stage, code if isinstance(code, int) or code == "token_error" else "unknown")
         return data.get("result")
 
-    async def login(self) -> None:
-        result = await self._request(f"{self.region}-{self.login_host}.narwaltech.com", LOGIN_PATH, "Login", payload={"email": self.email, "password": self.password})
-        token = result.get("token") if isinstance(result, dict) else None
-        if not isinstance(token, str) or not token:
-            raise CloudError("Login", "missing_token")
-        self.token = token
-        # MQTT needs the account UUID; lack of it must not break maintenance.
-        from .live_protocol import account_uuid, ProbeError
-        try:
-            self.user_uuid = account_uuid(result, token)
-        except ProbeError:
-            self.user_uuid = None
+    async def login(self, *, expected_generation=None) -> None:
+        """Coalesce concurrent refreshes for the same expired credential."""
+        if expected_generation is None:
+            expected_generation = self.auth_generation
+        async with self._login_lock:
+            if self.auth_generation != expected_generation and self.token:
+                return
+            self.auth_state = "Authenticating"
+            try:
+                result = await self._request(f"{self.region}-{self.login_host}.narwaltech.com", LOGIN_PATH, "Login", payload={"email": self.email, "password": self.password})
+                token = result.get("token") if isinstance(result, dict) else None
+                if not isinstance(token, str) or not token:
+                    raise CloudError("Login", "missing_token")
+                self.token = token
+                # MQTT needs the account UUID; lack of it must not break maintenance.
+                from .live_protocol import account_uuid, ProbeError
+                try:
+                    self.user_uuid = account_uuid(result, token)
+                except ProbeError:
+                    self.user_uuid = None
+            except CloudError:
+                self.auth_failures += 1
+                self.auth_state = "Refresh failed"
+                raise
+            self.auth_generation += 1
+            self.last_auth_at = datetime.now(timezone.utc).isoformat()
+            self.auth_state = "Authenticated"
 
     async def _app(self, path: str, stage: str, payload: dict | None = None) -> Any:
         if not self.token:
             await self.login()
+        generation = self.auth_generation
         host = f"{self.region}-app.narwaltech.com"
         try:
             return await self._request(host, path, stage, payload=payload, authenticated=True)
         except CloudError as err:
             if err.code not in (401, 130105, 130109, "token_error"):
                 raise
-            await self.login()
+            await self.login(expected_generation=generation)
             return await self._request(host, path, stage, payload=payload, authenticated=True)
 
     async def devices(self) -> list[dict]:

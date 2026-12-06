@@ -8,6 +8,7 @@ import ssl
 import time
 import uuid
 from contextlib import suppress
+from functools import wraps
 from datetime import datetime, timezone
 
 import paho.mqtt.client as mqtt
@@ -20,6 +21,7 @@ from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, decode_map, 
 from .history_tracker import HistoryTracker
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
+from .polling import polling_policy, poll_due
 from .map_renderer import render, normalized, ACTIVE_TASKS
 from .map_layers import SAVED_MAP_TOPIC, decode_saved_maps
 from .display_map import DISPLAY_TOPIC, decode_display, project
@@ -40,6 +42,36 @@ WORK_MAX_AGE = 120
 BASE_CACHE_MAX_AGE = 1800
 
 
+def single_flight(key):
+    """Reject overlapping duplicate physical actions, including queued ones.
+
+    Different commands still share the existing serialization lock and are
+    revalidated against fresh robot status. No automatic action replay.
+    """
+    def decorate(fn):
+        @wraps(fn)
+        async def guarded(self, *args, **kwargs):
+            action = key(fn.__name__, args, kwargs)
+            if action in self._actions_in_flight:
+                raise ServiceValidationError('A matching Narwal action is already in progress.')
+            self._actions_in_flight.add(action)
+            try:
+                return await fn(self, *args, **kwargs)
+            finally:
+                self._actions_in_flight.discard(action)
+        return guarded
+    return decorate
+
+
+def action_key(name, args, kwargs):
+    # Per command/setting/counter; starts share a single guard regardless of rooms.
+    if name in ('async_control', 'async_set_setting', 'async_reset'):
+        field = {'async_control':'command', 'async_set_setting':'key', 'async_reset':'item_code'}[name]
+        value = args[0] if args else kwargs.get(field)
+        return (name, str(value))
+    return (name,)
+
+
 class LiveStatus:
     """Run MQTT independently of the maintenance coordinator.
 
@@ -58,6 +90,8 @@ class LiveStatus:
         self.task = None
         self.client = None
         self.listeners = set()
+        self.map_listeners = set()
+        self._actions_in_flight = set()
         self.connected = False
         self.ready = False
         self.connection_state = 'Starting'
@@ -76,6 +110,18 @@ class LiveStatus:
         self.status_requests = 0
         self.last_request = -POLL_SECONDS
         self.refresh_auth = False
+        self.mqtt_auth_generation = None
+        self.connected_at = None
+        self.retry_at = None
+        self.status_failures = 0
+        self.consecutive_status_failures = 0
+        self.last_status_rtt_ms = None
+        self.average_status_rtt_ms = None
+        self.silent_recovery_attempted = False
+        self.silent_recoveries = 0
+        self.map_render_hits = 0
+        self.map_renders = 0
+        self._render_cache = None
         self.controls_enabled = bool(entry.options.get(OPTION_VACUUM_CONTROLS, False))
         self.station_controls_enabled = bool(entry.options.get(OPTION_STATION_CONTROLS, False))
         self.preferences_enabled = bool(entry.options.get(OPTION_CLEANING_PREFERENCES, False))
@@ -303,6 +349,7 @@ class LiveStatus:
             with suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self.stop_event.wait(),10)
 
+    @single_flight(action_key)
     async def async_set_setting(self,key,value):
         if not self.settings_enabled or not self.setting_supported(key) or key not in self.settings_seen:
             raise ServiceValidationError('Setting not enabled or not yet reported by this device.')
@@ -380,9 +427,18 @@ class LiveStatus:
         self.listeners.add(listener)
         return lambda: self.listeners.discard(listener)
 
+    def add_map_listener(self, listener):
+        self.map_listeners.add(listener)
+        return lambda: self.map_listeners.discard(listener)
+
+    def _notify_map(self):
+        for listener in tuple(self.map_listeners):
+            listener()
+
     def notify(self):
         for listener in tuple(self.listeners):
             listener()
+        self._notify_map()
 
     def _dispatch(self, callback, *args):
         with suppress(RuntimeError):
@@ -392,6 +448,8 @@ class LiveStatus:
         if client is not self.client or self.stop_event.is_set():
             return
         self.connected = success
+        self.connected_at = None
+        self.pending = None
         self.ready = False
         self.base_confirmed = False
         self.settings_at = 0.0
@@ -430,6 +488,7 @@ class LiveStatus:
         if self.subscriptions == set((*TOPICS, RESPONSE)):
             self.ready = True
             self.connection_state = 'Connected'
+            self.connected_at = time.monotonic()
             self.last_error = None
         self.changed.set()
         self.notify()
@@ -461,9 +520,11 @@ class LiveStatus:
                 self.pending = None
                 decoded = decode_response(payload)
                 if decoded.get('result_code') != 1 or not decoded.get('base_status'):
-                    self.last_error = 'Status request rejected or empty'
+                    self._status_failed('Status request rejected or empty')
+                    self.notify()
                     return
                 data = decoded['base_status']
+                self._record_status_rtt()
             else:
                 data = decode_status(topic, payload)
             now = time.monotonic()
@@ -475,12 +536,16 @@ class LiveStatus:
                 if not any(key in data for key in ('battery_percentage','robot_task_status_fields','station_contact_code','clean_water_tank_code','dirty_water_tank_code','charging_status_code','fan_level_code','mop_humidity_code')):
                     return
                 self._store_base(data)
+                return  # _store_base already observes and notifies
             self._history_observe()
             self.last_message = datetime.now(timezone.utc).isoformat()
             self.last_error = None
             self.notify()
         except (ValueError, TypeError, OverflowError, IndexError):
             self.decode_errors += 1
+            if topic == RESPONSE:
+                self._status_failed('Invalid status response')
+                self.notify()
 
     def _display_message(self, payload):
         # DisplayMap does not include a map id; accept only against a recent
@@ -504,7 +569,7 @@ class LiveStatus:
             self.display_room=data['room'] if data['room'] in self.map_snapshot['rooms'] else None
             self.display_at=now
             self.display_stamp=data['timestamp']
-            self.notify()
+            self._notify_map()
         except (ValueError, TypeError, OverflowError, IndexError, KeyError):
             self.decode_errors+=1
 
@@ -526,6 +591,9 @@ class LiveStatus:
             self.display_stamp = None
         self.base, self.base_at = data, time.monotonic()
         self.base_confirmed = True
+        self.consecutive_status_failures = 0
+        self.silent_recovery_attempted = False
+        self.last_error = None
         self.last_base_update = datetime.now(timezone.utc).isoformat()
         self.last_message = self.last_base_update
         if self.base_is_fresh():
@@ -540,8 +608,7 @@ class LiveStatus:
             if not future.done():
                 future.set_result(None)
 
-    def _make_client(self):
-        account, token = self.cloud.user_uuid, self.cloud.token
+    def _make_client(self, account, token):
         client = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
                              client_id=f'app_{account}_{uuid.uuid4()}', protocol=mqtt.MQTTv5,
                              reconnect_on_failure=False)
@@ -592,6 +659,45 @@ class LiveStatus:
         finally:
             client.loop_stop()
 
+    def _status_failed(self, reason):
+        self.status_failures += 1
+        # A valid newer push proves the robot is responding even if the
+        # correlated poll did not return. Count the miss but don't degrade.
+        if self.base_confirmed and self.base_at > self.last_request:
+            return
+        self.consecutive_status_failures += 1
+        self.last_error = reason
+
+    def _record_status_rtt(self):
+        elapsed = max(0, (time.monotonic()-self.last_request)*1000)
+        self.last_status_rtt_ms = round(elapsed)
+        avg = self.average_status_rtt_ms
+        self.average_status_rtt_ms = round(elapsed if avg is None else avg*.8+elapsed*.2)
+
+    def connection_health(self):
+        now = time.monotonic()
+        mode, interval = polling_policy(self.base, self.consecutive_status_failures)
+        if not self.ready:
+            mode = 'Disconnected'
+        due = max(self.last_request, self.base_at) + interval
+        return {'mqtt_connection': self.connection_state,
+                'cloud_authentication': self.cloud.auth_state,
+                'last_authentication': self.cloud.last_auth_at,
+                'authentication_failures': self.cloud.auth_failures,
+                'last_successful_status': self.last_base_update,
+                'last_status_response_ms': self.last_status_rtt_ms,
+                'average_status_response_ms': self.average_status_rtt_ms,
+                'connection_uptime_seconds': int(max(0, now-self.connected_at)) if self.connected_at is not None and self.ready else None,
+                'reconnect_attempts': self.reconnects, 'silent_recoveries': self.silent_recoveries,
+                'status_requests': self.status_requests, 'failed_status_requests': self.status_failures,
+                'consecutive_status_failures': self.consecutive_status_failures,
+                'polling_mode': mode, 'poll_interval_seconds': interval if self.ready else None,
+                'next_poll_in_seconds': max(0, int(due-now)) if self.ready and not self.pending and not self.control_lock.locked() else None,
+                'retry_in_seconds': max(0, int(self.retry_at-now)) if self.retry_at is not None else None,
+                'status_request_pending': self.pending is not None,
+                'command_channel_busy': self.control_lock.locked(), 'actions_in_flight':len(self._actions_in_flight),
+                'map_renders': self.map_renders, 'map_render_cache_hits': self.map_render_hits}
+
     def _request(self):
         correlation = pb_string(1,str(uuid.uuid4())) + pb_int(3,0) + pb_int(4,int(time.time()*1000))
         props = Properties(PacketTypes.PUBLISH)
@@ -599,17 +705,18 @@ class LiveStatus:
         props.CorrelationData = correlation
         self.pending = correlation
         self.last_request = time.monotonic()
+        self.status_requests += 1
         result = self.client.publish(self.prefix+REQUEST, auth_frame(self.cloud.user_uuid), qos=0, properties=props)
-        if result.rc == mqtt.MQTT_ERR_SUCCESS:
-            self.status_requests += 1
-        else:
+        if result.rc != mqtt.MQTT_ERR_SUCCESS:
             self.pending = None
-            self.last_error = 'Status request could not be sent'
+            self._status_failed('Status request could not be sent')
 
     async def _exchange(self, topic, request=b''):
         """Send one request; require an exact response topic and correlation."""
         if not self.ready or self.client is None or self.stop_event.is_set():
             raise HomeAssistantError('Narwal MQTT is not connected.')
+        if self.control_pending is not None:
+            raise HomeAssistantError('Another Narwal request is already in progress.')
         response = topic + '/response'
         if response != RESPONSE and response not in self.control_subscriptions:
             raise HomeAssistantError('Narwal command response subscription is not ready.')
@@ -638,6 +745,7 @@ class LiveStatus:
         return bool(self.preferences_enabled and topic and topic + '/response' in self.control_subscriptions
                     and self.base_is_fresh() and command_allowed(command, self.base)[0])
 
+    @single_flight(action_key)
     async def async_control(self, command, value=None):
         if command not in self.enabled_commands or not self.supports_command(command):
             raise ServiceValidationError('This Narwal control is not enabled or is explicitly unsupported.')
@@ -734,11 +842,20 @@ class LiveStatus:
                 pos = normalized(snapshot,snapshot.get('robot'))
                 if pos is not None and (not trail or pos != trail[-1]): trail.append(pos)
             trail = trail[-180:]
-            png, metadata = await self.hass.async_add_executor_job(render,snapshot,active,trail)
+            render_key = (snapshot, active, tuple(trail))
+            cache_hit = self._render_cache is not None and self._render_cache[0] == render_key
+            if cache_hit:
+                png, metadata = self._render_cache[1:]
+                self.map_render_hits += 1
+            else:
+                png, metadata = await self.hass.async_add_executor_job(render,snapshot,active,trail)
+                self._render_cache = (render_key, png, metadata)
+                self.map_renders += 1
         except (ValueError, TypeError, OverflowError, IndexError, OSError, KeyError) as err:
             self.map_error = 'Map rendering failed; last map retained'
             self.notify()
             raise HomeAssistantError('Narwal map response could not be rendered.') from None
+        unchanged = cache_hit and not self.map_cached
         self.map_trail, self.map_trail_key = trail,key
         self.map_snapshot = {**{k:snapshot[k] for k in ('map_id','rooms','blocked','map_name')}, **metadata}
         new_key=(key,tuple((metadata.get('vector_map') or {}).get('view_box',[])))
@@ -753,7 +870,8 @@ class LiveStatus:
         self.map_updated = datetime.now(timezone.utc)
         self.map_cached = False
         self.map_error = None
-        self._save_map()
+        if not unchanged:
+            self._save_map()
         self.notify()
         return self.map_snapshot
 
@@ -785,6 +903,7 @@ class LiveStatus:
             self.pending = None
             return await self._fetch_map_locked()
 
+    @single_flight(action_key)
     async def async_start_clean(self, rooms=None, mode=None, fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True):
         if not self.maps_enabled or not self.controls_enabled:
             raise ServiceValidationError('Enable map and vacuum controls first.')
@@ -820,6 +939,7 @@ class LiveStatus:
                 raise HomeAssistantError(f"Narwal rejected start (result {reply.get('result_code')}).")
             # No automatic retry or optimistic task state.
 
+    @single_flight(action_key)
     async def async_start_or_resume(self):
         if not self.maps_enabled:
             return await self.async_control('resume')
@@ -833,6 +953,7 @@ class LiveStatus:
             return await self.async_control('resume')
         return await self.async_start_clean()
 
+    @single_flight(action_key)
     async def async_reset(self, item_code, expected_enum):
         if not self.resets_enabled:
             raise ServiceValidationError('Maintenance reset buttons are disabled.')
@@ -887,21 +1008,24 @@ class LiveStatus:
             self.last_error = 'MQTT region not mapped'
             self.notify()
             return
-        backoff = 30
+        backoff = 5
         while not self.stop_event.is_set():
             client = None
             try:
                 self.connection_state = 'Connecting'
+                self.retry_at = None
                 self.notify()
                 if self.refresh_auth or not self.cloud.token or not self.cloud.user_uuid:
-                    await self.cloud.login()
+                    expected = self.mqtt_auth_generation if self.refresh_auth and self.cloud.user_uuid else self.cloud.auth_generation
+                    await self.cloud.login(expected_generation=expected)
                     self.refresh_auth = False
                 if not self.cloud.user_uuid:
                     raise ValueError('Missing MQTT account UUID')
                 if self.stop_event.is_set():
                     break
                 # TLS initialization may read CA certificates; do it off-loop.
-                client = await self.hass.async_add_executor_job(self._make_client)
+                self.mqtt_auth_generation = self.cloud.auth_generation
+                client = await self.hass.async_add_executor_job(self._make_client, self.cloud.user_uuid, self.cloud.token)
                 self.client = client
                 self.connected = self.ready = False
                 self.pending = None
@@ -914,19 +1038,33 @@ class LiveStatus:
                 if not self.ready:
                     raise ConnectionError('MQTT setup incomplete')
                 connected_at = time.monotonic()
-                self._request()
+                if not self.control_lock.locked():
+                    self._request()
+                last_periodic_notify = 0.0
                 while self.connected and self.ready and not self.stop_event.is_set():
                     now = time.monotonic()
-                    if now-connected_at >= 300:
-                        backoff = 30
+                    if self.base_confirmed and now-connected_at >= 30:
+                        backoff = 5
                     if self.pending is not None and now-self.last_request>=20:
                         self.pending = None
-                        self.last_error = 'No status reply (robot may be asleep)'
-                    # Do not poll when fresh push status is already arriving.
-                    if not self.control_lock.locked() and now-self.last_request>=POLL_SECONDS and now-self.base_at>=POLL_SECONDS:
+                        self._status_failed('No status reply (robot may be asleep)')
+                        self.notify()
+                    # A silent broker is different from an asleep robot. Rebuild once
+                    # after sustained silence, then keep backing off until valid data arrives.
+                    if (self.consecutive_status_failures >= 3 and self.base_at
+                            and now-self.base_at > BASE_MAX_AGE
+                            and not self.silent_recovery_attempted and not self.control_lock.locked()):
+                        self.silent_recovery_attempted = True
+                        self.silent_recoveries += 1
+                        self.last_error = 'Attempting recovery after prolonged status silence'
+                        break
+                    _, interval = polling_policy(self.base, self.consecutive_status_failures)
+                    if poll_due(now, self.last_request, self.base_at if self.base_confirmed else 0, interval, self.pending, self.control_lock.locked()):
                         self._request()
-                    self.notify()  # expire stale entities even without messages
-                    await self._wait(10)
+                    if now-last_periodic_notify >= 10:
+                        self.notify()  # expire stale entities even without messages
+                        last_periodic_notify = now
+                    await self._wait(min(5, interval))
             except asyncio.CancelledError:
                 raise
             except Exception as err:
@@ -937,6 +1075,9 @@ class LiveStatus:
                 self.connected = self.ready = False
                 self.pending = None
                 self.connection_state = 'Disconnected'
+                self.connected_at = None
+                self.base_confirmed = False
+                self.automation_events.disconnected()
                 self._cancel_control()
                 if client is not None:
                     try:
@@ -947,6 +1088,7 @@ class LiveStatus:
             if not self.stop_event.is_set():
                 self.reconnects += 1
                 self.connection_state = 'Retrying'
+                self.retry_at = time.monotonic()+backoff
                 self.notify()
                 with suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(self.stop_event.wait(),backoff)
@@ -981,6 +1123,6 @@ class LiveStatus:
         return {'connection':self.connection_state,'last_error':self.last_error,
                 'last_message':self.last_message,'message_counts':dict(self.message_counts),
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
-                'status_requests':self.status_requests,'values':self.values(), 'capabilities': self.capability_info(),
+                'status_requests':self.status_requests,'health':self.connection_health(),'values':self.values(), 'capabilities': self.capability_info(),
                 'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'preferences_enabled':self.preferences_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
                 'last_control_result':self.control_last_result, 'robot_settings':{'enabled':self.settings_enabled,'values':dict(self.settings_values),'fields':list(self.settings_fields),'last_success':self.settings_updated,'last_error':self.settings_error}, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'saved_map_count':len(self.saved_maps),'saved_maps_loaded':self.saved_maps_loaded,'map_payload_fields':self.map_field_summary, 'last_map_format':self.last_map_format, 'display_map_subscription':self.display_subscribed, 'display_map_messages':self.display_count, 'display_trajectory_bytes':self.display_trajectory_bytes, 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}

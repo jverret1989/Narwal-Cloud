@@ -33,7 +33,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
         discover_live()
         entry.async_on_unload(coordinator.live.add_listener(discover_live))
         from .automation_sensor import LastCleaningResultSensor
-        async_add_entities([LastCleaningResultSensor(coordinator)])
+        from .health_sensor import ConnectionHealthSensor
+        async_add_entities([LastCleaningResultSensor(coordinator), ConnectionHealthSensor(coordinator)])
         if coordinator.live.history_enabled:
             from .history_sensor import HistorySensor, SPECS as HISTORY_SPECS
             async_add_entities([HistorySensor(coordinator, *spec) for spec in HISTORY_SPECS])
