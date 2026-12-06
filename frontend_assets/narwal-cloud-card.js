@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.10.2 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.10.3 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -115,10 +115,23 @@ class NarwalCloudCard extends HTMLElement {
     if(!Array.isArray(object?.points)||object.points.length!==4)return;
     const pts=object.points.map(xy);if(!pts.every(Boolean))return;
     const [a,b,c,d]=pts;const ux=b[0]-a[0],uy=b[1]-a[1],vx=d[0]-a[0],vy=d[1]-a[1];
-    if(Math.abs(ux*vy-uy*vx)<.01||Math.hypot(c[0]-b[0]-vx,c[1]-b[1]-vy)>.1)return;
+    const det=ux*vy-uy*vx;
+    if(Math.abs(det)<.01||Math.hypot(c[0]-b[0]-vx,c[1]-b[1]-vy)>.1)return;
     const type=object.type_code; if(!Number.isSafeInteger(type))return;
     const [name,kind]=NARWAL_FURNITURE_TYPES[type]||['Unidentified furniture','generic'];
-    const g=this._svg('g',{class:'furniture-object',transform:`matrix(${ux/100} ${uy/100} ${vx/100} ${vy/100} ${a[0]} ${a[1]})`,'pointer-events':'none','data-type-code':type,'data-furniture-style':kind});
+    // Robot map is Y-up; SVG is Y-down. Preserve the same four footprint corners,
+    // but put the top of each original SVG on the matching native furniture edge.
+    // Types 2, 14 and 28 were compared with the official app; related families
+    // use the same convention provisionally. Other types keep the previous layout.
+    let origin=a, right=b, down=d;
+    if([1,2,3,13,14,15,16,30].includes(type)){
+      // Headboard/backrest is on native negative X, not negative Y.
+      [origin,right,down]=det<0?[a,d,b]:[d,a,c];
+    }else if(type===28){
+      // Toilet tank is on native positive X.
+      [origin,right,down]=det<0?[c,b,d]:[b,c,a];
+    }
+    const g=this._svg('g',{class:'furniture-object',transform:`matrix(${(right[0]-origin[0])/100} ${(right[1]-origin[1])/100} ${(down[0]-origin[0])/100} ${(down[1]-origin[1])/100} ${origin[0]} ${origin[1]})`,'pointer-events':'none','data-type-code':type,'data-furniture-style':kind});
     g.append(this._svg('title',{},`${name} · Narwal type ${type}`));
     const rect=(x,y,w,h,fill='#f5f2ed',rx=5)=>g.append(this._svg('rect',{x,y,width:w,height:h,rx,fill,stroke:'#77766f','stroke-width':.75,'vector-effect':'non-scaling-stroke'}));
     const line=(x1,y1,x2,y2)=>g.append(this._svg('line',{x1,y1,x2,y2,stroke:'#77766f','stroke-width':.65,'vector-effect':'non-scaling-stroke'}));
