@@ -1,3 +1,8 @@
+# v0.14.2 — explicit legacy button cleanup (bundled card v0.9.2)
+
+- Older cards: open the visual editor, click **Remove saved action button references**, then Save. The action is available even when entity registry discovery fails. It removes the six optional button fields and per-part reset references, including custom overrides, while retaining the rest of the configuration.
+- No dashboard files are rewritten automatically. New auto-filled cards continue to omit button references. Native button states are unchanged. Other cards and automations may still reference buttons.
+
 # v0.14.1 — automatic maps, refined map controls, trail and preference motion (bundled card v0.9.1)
 
 With **Automatically refresh floor maps and saved floors** enabled, the integration loads the current map on the first fresh eligible robot status, refreshes it during active cleaning/return (30-second interval) and idle (15-minute interval), and refreshes after a reported map ID change. Saved floors are discovered automatically while idle, after map changes (five-minute minimum between attempts), and every 30 minutes. Requests are read-only, skip conflicting tasks/command locks and do not send a wake command. Failed requests retain the previous data. Explicitly disabled auto-refresh options are respected; new unset defaults are enabled. Manual refresh remains available as two compact icon buttons with accessible labels. Inactive floor previews remain read-only.
