@@ -89,7 +89,7 @@ class LiveStatus:
         self.map_snapshot = None
         self.map_png = None
         self.map_updated = None
-        self.map_auto = self.maps_enabled and bool(entry.options.get(OPTION_MAP_AUTO, False))
+        self.map_auto = self.maps_enabled and bool(entry.options.get(OPTION_MAP_AUTO, True))
         self.map_cache = self.maps_enabled and bool(entry.options.get(OPTION_MAP_CACHE, False))
         self.map_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.map')
         self.map_task = None
@@ -112,6 +112,8 @@ class LiveStatus:
         self.saved_maps = []
         self.saved_maps_error = None
         self.saved_maps_loaded = False
+        self.saved_maps_last_attempt = 0.0
+        self.saved_maps_active_id = None
         self.history = HistoryTracker()
         self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
         self.capability_flags = {}
@@ -176,14 +178,31 @@ class LiveStatus:
         while not self.stop_event.is_set():
             await asyncio.sleep(10)
             now = time.monotonic()
-            if (not self.ready or not self.base_is_fresh() or self.control_lock.locked()
-                or task_code(self.base,1) not in (*ACTIVE_TASKS,10) or task_code(self.base,2)==1
-                or now-self.map_last_attempt<30): continue
-            try:
-                await self.async_fetch_map()
-            except HomeAssistantError:
-                self.map_error = 'Automatic map refresh failed; last map retained'
-                self.notify()
+            if not self.ready or not self.base_is_fresh() or self.control_lock.locked():
+                continue
+            active_id = self.base.get('map_id')
+            task = task_code(self.base,1)
+            if task_code(self.base,2)==1 or task not in (1,*ACTIVE_TASKS,10):
+                continue
+            mismatch = not self.map_snapshot or self.map_cached or self.map_snapshot.get('map_id') != active_id
+            interval = 30 if mismatch or task in (*ACTIVE_TASKS,10) else 900
+            if active_id and (not self.map_last_attempt or now-self.map_last_attempt>=interval):
+                try:
+                    await self.async_fetch_map()
+                except HomeAssistantError:
+                    self.map_error = 'Automatic map refresh failed; last map retained'
+                    self.notify()
+            # Saved maps are much less volatile; fetch initially, after a floor change,
+            # or every 30 minutes while idle. Back off failures for five minutes.
+            if task != 1 or not self.base_is_fresh() or self.control_lock.locked():
+                continue
+            active_id = self.base.get('map_id')
+            due = not self.saved_maps_loaded or self.saved_maps_active_id != active_id
+            if active_id and self.capability_flags.get('multi_map') is not False and (not self.saved_maps_last_attempt or time.monotonic()-self.saved_maps_last_attempt >= (300 if due else 1800)):
+                try:
+                    await self.async_fetch_saved_maps()
+                except HomeAssistantError:
+                    pass  # retain last successful saved list
 
     def _history_observe(self):
         if not self.history_enabled or not self.base_is_fresh():
@@ -468,12 +487,13 @@ class LiveStatus:
                 or self.map_cached or not self.map_snapshot or not self.display_grid
                 or self.base.get('map_id')!=self.map_snapshot['map_id']
                 or task_code(self.base,1) not in (*ACTIVE_TASKS,10)
-                or data['map_type'] not in (None,0,2) or now-self.display_at<2): return
+                or data['map_type'] not in (None,0,2) or now-self.display_at<1): return
             if data['timestamp'] and self.display_stamp and data['timestamp']<=self.display_stamp: return
             pos=project(data['position'], self.display_grid, self.map_snapshot.get('vector_map'))
             if pos is None: return
             self.display_position=pos
-            if not self.display_trail or pos!=self.display_trail[-1]: self.display_trail=(self.display_trail+[pos])[-180:]
+            if self.display_at and now-self.display_at>10 and self.display_trail and self.display_trail[-1] is not None: self.display_trail.append(None)
+            if not self.display_trail or pos!=self.display_trail[-1]: self.display_trail=(self.display_trail+[pos])[-600:]
             self.display_room=data['room'] if data['room'] in self.map_snapshot['rooms'] else None
             self.display_at=now
             self.display_stamp=data['timestamp']
@@ -728,10 +748,12 @@ class LiveStatus:
         if not self.maps_enabled: raise ServiceValidationError('Map access is not enabled.')
         async with self.control_lock:
             self.pending = None
+            self.saved_maps_last_attempt = time.monotonic()
             try:
                 raw = await self._exchange(SAVED_MAP_TOPIC)
                 self.saved_maps = await self.hass.async_add_executor_job(decode_saved_maps,raw,self.room_overrides)
                 self.saved_maps_loaded = True
+                self.saved_maps_active_id = self.base.get('map_id')
                 self.saved_maps_error = None
             except (HomeAssistantError,ValueError,TypeError,IndexError,OverflowError):
                 self.saved_maps_error = 'Saved map discovery failed; previous list retained.'

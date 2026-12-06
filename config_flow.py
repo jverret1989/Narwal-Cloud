@@ -139,7 +139,7 @@ class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(OPTION_VACUUM_CONTROLS, default=self.config_entry.options.get(OPTION_VACUUM_CONTROLS, False)): bool,
                 vol.Required(OPTION_STATION_CONTROLS, default=self.config_entry.options.get(OPTION_STATION_CONTROLS, False)): bool,
                 vol.Required(OPTION_CLEANING_PREFERENCES, default=self.config_entry.options.get(OPTION_CLEANING_PREFERENCES, False)): bool,
-                **{vol.Required(key, default=self.config_entry.options.get(key, False)): bool for key in (OPTION_RESET, OPTION_MAP, OPTION_HISTORY, OPTION_MAP_AUTO, OPTION_MAP_CACHE, OPTION_SETTINGS, OPTION_PLANS)},
+                **{vol.Required(key, default=self.config_entry.options.get(key, key == OPTION_MAP_AUTO)): bool for key in (OPTION_RESET, OPTION_MAP, OPTION_HISTORY, OPTION_MAP_AUTO, OPTION_MAP_CACHE, OPTION_SETTINGS, OPTION_PLANS)},
                 vol.Optional(OPTION_ROOM_OVERRIDES, default=(user_input or {}).get(OPTION_ROOM_OVERRIDES, self.config_entry.options.get(OPTION_ROOM_OVERRIDES, "{}"))): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
             }
         )
