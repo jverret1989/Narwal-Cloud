@@ -26,6 +26,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                                 VacuumEntityFeature.RETURN_HOME | VacuumEntityFeature.LOCATE)
 
     def __init__(self, coordinator):
+        self._coordinator = coordinator
         self.live = coordinator.live
         if self.live.preferences_enabled:
             self._attr_supported_features = self._attr_supported_features | VacuumEntityFeature.FAN_SPEED
@@ -67,6 +68,43 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 result.append({'entity':entity_id,'name':name,'group':group,'icon':icon})
         return result
 
+    def _card_buttons(self):
+        """Publish same-device action targets without dashboard YAML references."""
+        if not self.hass:
+            return {}
+        from homeassistant.helpers import entity_registry as er
+        registry = er.async_get(self.hass)
+        prefix = self._attr_unique_id.removesuffix(':cloud_vacuum')
+        def entity_id(domain, suffix):
+            target = registry.async_get_entity_id(domain, DOMAIN, prefix + suffix)
+            record = registry.async_get(target) if target else None
+            return target if record and not record.disabled_by else None
+        specs = {}
+        if self.live.maps_enabled:
+            specs['refresh_entity'] = 'refresh_map'
+        if self.live.settings_enabled:
+            specs['settings_refresh_entity'] = 'refresh_settings'
+        if self.live.station_controls_enabled:
+            specs.update(wash_entity='wash_mop', dry_entity='dry_mop',
+                         wash_and_dry_entity='wash_and_dry_mop', empty_entity='empty_dustbin')
+        result = {key: target for key, command in specs.items()
+                  if (target := entity_id('button', ':station:' + command))}
+        resets = {}
+        if self.live.resets_enabled:
+            # Registry IDs are resolved from this vacuum's unique ID, not friendly names.
+            from .advanced_protocol import reset_item
+            items = list((self._coordinator.data or {}).values())
+            for item in items:
+                enum = reset_item(item)
+                if enum is None or sum(reset_item(x) == enum for x in items) != 1:
+                    continue
+                sensor = entity_id('sensor', ':' + item.code + ':remaining_percent')
+                button = entity_id('button', ':station:reset:' + item.code)
+                if sensor and button:
+                    resets[sensor] = button
+        result['resets'] = resets
+        return result
+
     @property
     def extra_state_attributes(self):
         v = self.live.values()
@@ -81,6 +119,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'station_controls_enabled':self.live.station_controls_enabled,
                 'preferences_enabled':self.live.preferences_enabled,
                 'settings_enabled':self.live.settings_enabled, 'settings_entities':self._settings_entities(),
+                'card_buttons':self._card_buttons(),
                 'local_plans_enabled':self.live.plans is not None,
                 'local_plans':self.live.plans.attributes() if self.live.plans else [],
                 'local_plans_error':self.live.plans.error if self.live.plans else None,
