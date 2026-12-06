@@ -9,12 +9,36 @@ async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     if coordinator.live is not None:
         from .live_sensor import LiveSensor, SPECS
-        async_add_entities([LiveSensor(coordinator, *spec) for spec in SPECS])
+        from .model_profile import OPTIONAL_SENSORS, DRYING_SENSORS
+        from .const import DOMAIN
+        from homeassistant.helpers import entity_registry as er
+        registry = er.async_get(hass)
+        prefix = f'{coordinator.client.region}:{coordinator.device_id}:live:'
+        known = set()
+        def discover_live():
+            new = []
+            for spec in SPECS:
+                key = spec[0]
+                if key in known:
+                    continue
+                if (key in OPTIONAL_SENSORS or key in DRYING_SENSORS) and not (
+                    registry.async_get_entity_id('sensor', DOMAIN, prefix + key)
+                    or coordinator.live.profile.sensor_observed(key, coordinator.live.capability_flags)
+                ):
+                    continue
+                known.add(key)
+                new.append(LiveSensor(coordinator, *spec))
+            if new:
+                async_add_entities(new)
+        discover_live()
+        entry.async_on_unload(coordinator.live.add_listener(discover_live))
         from .automation_sensor import LastCleaningResultSensor
         async_add_entities([LastCleaningResultSensor(coordinator)])
         if coordinator.live.history_enabled:
             from .history_sensor import HistorySensor, SPECS as HISTORY_SPECS
             async_add_entities([HistorySensor(coordinator, *spec) for spec in HISTORY_SPECS])
+    from .model_sensor import ModelSensor
+    async_add_entities([ModelSensor(coordinator)])
     add_dynamic_entities(entry, coordinator, async_add_entities, lambda item: [MaintenanceSensor(coordinator, item, metric, label) for metric, label in (("remaining_percent", "remaining life"), ("remaining_hours", "remaining hours"), ("used_hours", "used hours"))])
 
 

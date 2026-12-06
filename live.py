@@ -19,6 +19,7 @@ from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEAN
 from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, decode_map, render_png, start_payload, reset_payload, reset_item
 from .history_tracker import HistoryTracker
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
+from .model_profile import ModelProfile
 from .map_renderer import render, normalized, ACTIVE_TASKS
 from .map_layers import SAVED_MAP_TOPIC, decode_saved_maps
 from .display_map import DISPLAY_TOPIC, decode_display, project
@@ -109,6 +110,7 @@ class LiveStatus:
         self.display_trajectory_bytes = 0
         self.display_subscribed = False
         self.map_field_summary = {}
+        self.last_map_format = None
         self.saved_maps = []
         self.saved_maps_error = None
         self.saved_maps_loaded = False
@@ -118,6 +120,7 @@ class LiveStatus:
         from .automation_events import AutomationEvents
         self.automation_events = AutomationEvents(self)
         self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
+        self.profile = ModelProfile(coordinator.product_id)
         self.capability_flags = {}
         self.capability_fields = []
         self.capability_updated = None
@@ -220,7 +223,8 @@ class LiveStatus:
     def capability_info(self):
         return {'status': capability_state(self.capability_flags, self.capability_updated),
                 'flags': dict(self.capability_flags), 'response_fields': list(self.capability_fields),
-                'last_success': self.capability_updated, 'last_error': self.capability_error}
+                'last_success': self.capability_updated, 'last_error': self.capability_error,
+                'model_profile': self.profile.info(self.capability_flags)}
 
     async def _discover_capabilities(self):
         # Read-only, no wake, no command retry; share the existing command lock.
@@ -525,6 +529,7 @@ class LiveStatus:
         self.last_base_update = datetime.now(timezone.utc).isoformat()
         self.last_message = self.last_base_update
         if self.base_is_fresh():
+            self.profile.observe(data)
             self.automation_events.observe(data, datetime.now(timezone.utc))
         self._history_observe()
         self.notify()
@@ -719,6 +724,7 @@ class LiveStatus:
         raw = await self._exchange(MAP_TOPIC)
         try:
             snapshot = await self.hass.async_add_executor_job(decode_map, raw, self.room_overrides)
+            self.last_map_format = snapshot.get('format')
             key = (snapshot['map_id'],snapshot['width'],snapshot['height'],snapshot['left'],snapshot['bottom'],snapshot['rotation'])
             trail = list(self.map_trail) if self.map_trail_key==key else []
             active = None
@@ -753,7 +759,11 @@ class LiveStatus:
 
     async def async_fetch_saved_maps(self):
         if not self.maps_enabled: raise ServiceValidationError('Map access is not enabled.')
+        if self.capability_flags.get('multi_map') is False:
+            raise ServiceValidationError('This robot explicitly reports no multi-map support.')
         async with self.control_lock:
+            if self.capability_flags.get('multi_map') is False:
+                raise ServiceValidationError('This robot explicitly reports no multi-map support.')
             self.pending = None
             self.saved_maps_last_attempt = time.monotonic()
             try:
@@ -775,7 +785,7 @@ class LiveStatus:
             self.pending = None
             return await self._fetch_map_locked()
 
-    async def async_start_clean(self, rooms=None, mode='Vacuum and mop', fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True):
+    async def async_start_clean(self, rooms=None, mode=None, fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True):
         if not self.maps_enabled or not self.controls_enabled:
             raise ServiceValidationError('Enable map and vacuum controls first.')
         async with self.control_lock:
@@ -784,6 +794,8 @@ class LiveStatus:
             base = await self._fresh_clean_start(allow_mop_drying)
             if base.get('map_id') != snapshot['map_id'] or (expected_map_id is not None and expected_map_id != snapshot['map_id']):
                 raise ServiceValidationError('Cannot confirm current map ID matches the retrieved map. No cleaning started.')
+            if mode is None:
+                mode = 'Vacuum and mop' if self.profile.has_tanks() else 'Vacuum'
             fan = base.get('fan_level_code') if fan is None else fan
             humidity = base.get('mop_humidity_code') if humidity is None else humidity
             # Settings unused for this mode are not transmitted.
@@ -960,7 +972,8 @@ class LiveStatus:
         # connection is healthy, recognized inactive tasks still report zero.
         if fresh:
             working = self.working if self.work_at and now-self.work_at<=WORK_MAX_AGE else {}
-            result.update(drying_values(self.base, working))
+            if self.profile.drying(self.capability_flags):
+                result.update(drying_values(self.base, working))
             result.update(cleaning_values(self.base, working))
         return result
 
@@ -970,4 +983,4 @@ class LiveStatus:
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
                 'status_requests':self.status_requests,'values':self.values(), 'capabilities': self.capability_info(),
                 'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'preferences_enabled':self.preferences_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
-                'last_control_result':self.control_last_result, 'robot_settings':{'enabled':self.settings_enabled,'values':dict(self.settings_values),'fields':list(self.settings_fields),'last_success':self.settings_updated,'last_error':self.settings_error}, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'saved_map_count':len(self.saved_maps),'saved_maps_loaded':self.saved_maps_loaded,'map_payload_fields':self.map_field_summary, 'display_map_subscription':self.display_subscribed, 'display_map_messages':self.display_count, 'display_trajectory_bytes':self.display_trajectory_bytes, 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}
+                'last_control_result':self.control_last_result, 'robot_settings':{'enabled':self.settings_enabled,'values':dict(self.settings_values),'fields':list(self.settings_fields),'last_success':self.settings_updated,'last_error':self.settings_error}, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'saved_map_count':len(self.saved_maps),'saved_maps_loaded':self.saved_maps_loaded,'map_payload_fields':self.map_field_summary, 'last_map_format':self.last_map_format, 'display_map_subscription':self.display_subscribed, 'display_map_messages':self.display_count, 'display_trajectory_bytes':self.display_trajectory_bytes, 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}

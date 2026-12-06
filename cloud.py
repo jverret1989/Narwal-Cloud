@@ -78,7 +78,7 @@ def parse_consumables(result: Any) -> dict[str, Consumable]:
         if not (isinstance(code, str) and code and isinstance(name, str) and name and progress and used is not None and total is not None and total > 0):
             continue
         items[code] = Consumable(code, name, used, total, field(item, "reset_btn_switch", "resetBtnSwitch") in (True, 1, "1"))
-    if not items:
+    if result and not items:
         raise CloudError("Consumables", "no_valid_counters")
     return items
 

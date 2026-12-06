@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to Narwal - Cloud",
-        "description": "Connect using your Narwal account. Credentials are stored in Home Assistant. Optional vacuum controls can be enabled after setup.",
+        "description": "Connect using your Narwal account. Credentials are stored in Home Assistant. Optional vacuum controls can be enabled after setup. If no timed consumables are returned, read-only MQTT status is enabled automatically in supported regions. Physical controls remain off until enabled.",
         "data": {
           "email": "Narwal account email",
           "password": "Narwal account password",
@@ -44,7 +44,7 @@
           "local_history": "Enable local observed cleaning history",
           "map_auto_refresh": "Automatically refresh floor maps and saved floors",
           "map_cache": "Keep last floor map on disk (private home layout)",
-          "room_name_overrides": "Room name overrides (optional JSON: map ID \u2192 room ID \u2192 name)",
+          "room_name_overrides": "Room name overrides (optional JSON: map ID → room ID → name)",
           "advanced_settings": "Enable experimental robot and dock settings",
           "local_plans": "Enable local cleaning shortcuts and schedules (Home Assistant runs enabled schedules)"
         }

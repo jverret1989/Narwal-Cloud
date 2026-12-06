@@ -91,7 +91,7 @@ class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         product_id = str(device["productId"])
         await self.async_set_unique_id(f'{self._credentials["region"]}:{device_id}')
         self._abort_if_unique_id_configured()
-        await self._client.consumables(device_id, product_id)
+        counters = await self._client.consumables(device_id, product_id)
         title = str(device.get("robotName") or "Narwal robot")
         return self.async_create_entry(
             title=f"{title} Narwal - Cloud",
@@ -101,7 +101,8 @@ class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "product_id": product_id,
                 "device_name": title,
             },
-            options={OPTION_REFRESH_MINUTES: DEFAULT_REFRESH_MINUTES},
+            options={OPTION_REFRESH_MINUTES: DEFAULT_REFRESH_MINUTES,
+                     OPTION_LIVE_STATUS: not counters and self._credentials["region"] in ("us", "eu", "il", "cn")},
         )
 
 

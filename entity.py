@@ -23,7 +23,7 @@ class MaintenanceEntity(CoordinatorEntity):
             identifiers={(DOMAIN, identifier)},
             manufacturer="Narwal",
             name=f"{coordinator.device_name} Maintenance",
-            model="Cloud maintenance sensors",
+            model=coordinator.product_id,
             sw_version=VERSION,
         )
 

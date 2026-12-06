@@ -57,7 +57,7 @@ class LiveSensor(SensorEntity):
             self._attr_suggested_display_precision = 1
         if key == 'battery_percentage':
             self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN,identifier)},manufacturer='Narwal',name=f'{coordinator.device_name} Maintenance',model='Cloud maintenance sensors',sw_version=VERSION)
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN,identifier)},manufacturer='Narwal',name=f'{coordinator.device_name} Maintenance',model=coordinator.product_id,sw_version=VERSION)
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()

@@ -88,7 +88,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
             specs.update(wash_entity='wash_mop', dry_entity='dry_mop',
                          wash_and_dry_entity='wash_and_dry_mop', empty_entity='empty_dustbin')
         result = {key: target for key, command in specs.items()
-                  if (target := entity_id('button', ':station:' + command))}
+                  if self.live.supports_command(command) and (target := entity_id('button', ':station:' + command))}
         resets = {}
         if self.live.resets_enabled:
             # Registry IDs are resolved from this vacuum's unique ID, not friendly names.
@@ -124,6 +124,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'local_plans':self.live.plans.attributes() if self.live.plans else [],
                 'local_plans_error':self.live.plans.error if self.live.plans else None,
                 'capabilities':dict(self.live.capability_flags),
+                'model_profile':self.live.profile.info(self.live.capability_flags),
                 'capability_status':self.live.capability_info()['status'],
                 'start_behavior':'Resume paused or start eligible rooms' if self.live.maps_enabled else 'Resume paused cleaning only',
                 'rooms':self.live.map_snapshot['rooms'] if self.live.map_snapshot else {},
@@ -187,4 +188,4 @@ class NarwalCloudVacuum(StateVacuumEntity):
         mid=params.get('map_id')
         if type(mid) is not int or mid<=0:
             raise ServiceValidationError('Supply the current map_id from the vacuum attributes.')
-        await self.live.async_start_clean(rooms,params.get('mode','Vacuum and mop'),params.get('fan'),params.get('humidity'),params.get('passes',1),expected_map_id=mid)
+        await self.live.async_start_clean(rooms,params.get('mode'),params.get('fan'),params.get('humidity'),params.get('passes',1),expected_map_id=mid)

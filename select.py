@@ -14,7 +14,25 @@ async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     discover_settings(entry,async_add_entities,'select',RobotSettingSelect)
     if coordinator.live and coordinator.live.preferences_enabled:
-        async_add_entities([CleaningPreference(coordinator, *spec) for spec in SPECS])
+        from homeassistant.helpers import entity_registry as er
+        registry = er.async_get(hass)
+        prefix = f'{coordinator.client.region}:{coordinator.device_id}:preference:'
+        known = set()
+        def discover_preferences():
+            new = []
+            for spec in SPECS:
+                command, key = spec[:2]
+                if command in known:
+                    continue
+                if not (registry.async_get_entity_id('select', DOMAIN, prefix + command)
+                        or coordinator.live.profile.sensor_observed(key, coordinator.live.capability_flags)):
+                    continue
+                known.add(command)
+                new.append(CleaningPreference(coordinator, *spec))
+            if new:
+                async_add_entities(new)
+        discover_preferences()
+        entry.async_on_unload(coordinator.live.add_listener(discover_preferences))
 
 
 class CleaningPreference(SelectEntity):

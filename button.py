@@ -62,7 +62,24 @@ async def async_setup_entry(hass, entry, async_add_entities):
         entry.async_on_unload(unload)
         await plans.sync_buttons()
     if coordinator.live and coordinator.live.station_controls_enabled:
-        async_add_entities([StationButton(coordinator, *spec) for spec in SPECS])
+        registry = entity_registry.async_get(hass)
+        prefix = f'{coordinator.client.region}:{coordinator.device_id}:station:'
+        station_known = set()
+        def discover_station():
+            new = []
+            for spec in SPECS:
+                command = spec[0]
+                if command in station_known:
+                    continue
+                if not (registry.async_get_entity_id('button', DOMAIN, prefix + command)
+                        or coordinator.live.profile.station_action(command, coordinator.live.capability_flags) == 'indicated'):
+                    continue
+                station_known.add(command)
+                new.append(StationButton(coordinator, *spec))
+            if new:
+                async_add_entities(new)
+        discover_station()
+        entry.async_on_unload(coordinator.live.add_listener(discover_station))
     if coordinator.live and coordinator.live.settings_enabled:
         async_add_entities([RefreshSettingsButton(coordinator)])
     if coordinator.live and coordinator.live.maps_enabled:
