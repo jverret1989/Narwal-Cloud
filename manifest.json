@@ -11,7 +11,7 @@
     "paho-mqtt>=2.1.0,<3",
     "Pillow>=10.1.0"
   ],
-  "version": "0.15.0",
+  "version": "0.15.2",
   "documentation": "https://github.com/jverret1989/Narwal-Cloud",
   "issue_tracker": "https://github.com/jverret1989/Narwal-Cloud/issues",
   "dependencies": [

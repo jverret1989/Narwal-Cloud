@@ -1,5 +1,7 @@
 """Opt-in physical station commands; never send automatically."""
 from homeassistant.components.button import ButtonEntity
+from homeassistant.helpers import entity_platform, entity_registry
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN
 
@@ -14,20 +16,51 @@ async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     if coordinator.live and coordinator.live.plans:
         plans = coordinator.live.plans
-        known = {}
-        def discover_plans():
+        # Capture the platform during setup, not from the vacuum service's
+        # task context. Await actual additions instead of assuming a scheduled
+        # callback has registered the entity.
+        platform = entity_platform.async_get_current_platform()
+        registry = entity_registry.async_get(hass)
+        active = True
+
+        async def discover_plans():
+            if not active or plans.stopping:
+                return True
+            existing = {entity.pid: entity for entity in platform.entities.values()
+                        if isinstance(entity, PlanButton)}
             new = []
             for pid, plan in plans.plans.items():
-                if pid not in known:
-                    known[pid] = PlanButton(coordinator, pid, plan['name'])
-                    new.append(known[pid])
-                else:
-                    known[pid]._attr_name = 'Run ' + plan['name']
+                if pid in existing:
+                    existing[pid]._attr_name = 'Run ' + plan['name']
+                    existing[pid].async_write_ha_state()
+                    continue
+                button = PlanButton(coordinator, pid, plan['name'])
+                eid = registry.async_get_entity_id('button', DOMAIN, button.unique_id)
+                registered = registry.async_get(eid) if eid else None
+                if registered is not None and registered.disabled_by is not None:
+                    continue  # respect user-disabled entities
+                new.append(button)
             if new:
-                async_add_entities(new)
-        discover_plans()
+                await platform.async_add_entities(new)
+            # HA can log an addition error without raising. Confirm platform
+            # membership and retry missing entities rather than marking known.
+            added = {entity.pid for entity in platform.entities.values()
+                     if isinstance(entity, PlanButton)}
+            return all(button.pid in added or (
+                (eid := registry.async_get_entity_id('button', DOMAIN, button.unique_id))
+                and (registered := registry.async_get(eid)) is not None
+                and registered.disabled_by is not None
+            ) for button in new)
+
+        @callback
+        def unload():
+            nonlocal active
+            active = False
+            plans.plan_listeners.discard(discover_plans)
+
         plans.plan_listeners.add(discover_plans)
-        entry.async_on_unload(lambda: plans.plan_listeners.discard(discover_plans))
+        entry.async_on_unload(unload)
+        await plans.sync_buttons()
     if coordinator.live and coordinator.live.station_controls_enabled:
         async_add_entities([StationButton(coordinator, *spec) for spec in SPECS])
     if coordinator.live and coordinator.live.settings_enabled:

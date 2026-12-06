@@ -68,6 +68,7 @@ class LocalPlans:
         self.stopping = False
         self.error = None
         self.plan_listeners = set()
+        self.buttons_sync_pending = False
 
     async def load(self):
         try:
@@ -135,12 +136,25 @@ class LocalPlans:
         old_names = {k:v['name'] for k,v in self.plans.items()}
         self.plans=plans
         if old_ids != set(plans) or any(old_names.get(k)!=v['name'] for k,v in plans.items()):
-            for callback in tuple(self.plan_listeners):
-                try:
-                    callback()
-                except Exception:
-                    _LOGGER.exception('Could not update local plan button entities')
+            await self.sync_buttons()
         self.live.notify()
+
+    async def sync_buttons(self):
+        """Reconcile native button entities after the plan has been persisted."""
+        if self.stopping:
+            return
+        retry = False
+        for callback in tuple(self.plan_listeners):
+            try:
+                if not await callback():
+                    retry = True
+            except Exception:
+                retry = True
+                if not self.buttons_sync_pending:
+                    _LOGGER.exception('Could not update local plan button entities; will retry')
+        if retry and not self.buttons_sync_pending:
+            _LOGGER.warning('Some local plan buttons were not registered; will retry')
+        self.buttons_sync_pending = retry
 
     def attributes(self):
         return [dict(p) for p in self.plans.values()]
@@ -243,5 +257,8 @@ class LocalPlans:
             await asyncio.sleep(10)
             try:
                 await self.tick(dt_util.now())
+                if self.buttons_sync_pending and not self.stopping and not self.lock.locked():
+                    async with self.lock:
+                        await self.sync_buttons()
             except HomeAssistantError:
                 _LOGGER.warning('Local schedules could not be processed; no retry of consumed occurrences.')

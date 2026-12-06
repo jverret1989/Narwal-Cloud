@@ -1,5 +1,5 @@
 """Read-only experimental map layers from observed Narwal protobuf structures.
-Unknown object types are deliberately not assigned furniture names. No raw payloads
+Furniture type codes are preserved for automatic classification by the card. No raw payloads
 are retained or exported in diagnostics. Saved map browsing never switches maps.
 """
 import math
@@ -42,8 +42,8 @@ def decode_layers(m,s):
         if w!=2 or len(raw)>150000: continue
         try: carpets.append(outline(raw,2,s))
         except (ValueError,TypeError,OverflowError,IndexError): continue
-    # Observed vision field 1 contains candidate rectangular footprints. Type
-    # labels and angle convention are not verified against the official app.
+    # VisionData field 1 carries furniture records; preserve field 2 type codes.
+    # Angle convention and cross-model alignment still need live verification.
     for w,raw in m.get(32,[])[:2]:
         if w!=2 or len(raw)>100000: continue
         try: records=fields(raw).get(1,[])

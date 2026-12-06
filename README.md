@@ -1,3 +1,15 @@
+# v0.15.2 — automatic furniture classification (bundled card v0.10.2)
+
+- Interpret furniture type codes from the robot's VisionData furniture records using the documented Narwal enum (see THIRD_PARTY_NOTICES.md). Draw original SVG symbols at the reported location, size and rotation. No manual mapping, app assets, or new network requests required. Unknown codes retain a neutral footprint. The previous `furniture_types` overrides are ignored; the editor no longer offers them. `show_furniture` and the map layer toggle remain supported.
+- Works on active or saved maps that actually include furniture records. Saved and active responses may differ; no stale furniture is copied between maps. Geometry/rotation and model coverage still require real-device verification. No private map data is bundled.
+- Retains v0.15.1 shortcut registration changes.
+
+# v0.15.1 — immediate shortcut entity registration and furniture drawings (bundled card v0.10.1)
+
+- Saved plans reconcile button entities on the captured Home Assistant button platform and await additions after persistence. Verify platform membership and retry unsuccessful registrations on the existing 10-second local scheduler loop. Respect disabled registry entries. No integration reload is requested; unique IDs are unchanged. Failed entity registration does not undo a saved plan or change scheduling/cleaning safeguards. Deleted plans cannot execute; old registry entries remain for manual cleanup.
+- Furniture footprints now display by default on vector maps. The visual card editor offers optional type-code assignments for sofa, bed, table, chair and cabinet drawings, preserving detected positions, dimensions and rotations. Unknown object types retain a generic vector footprint; codes and angle conventions are still experimental. The assignments affect drawing only and apply to all objects of the same code. Use Map layers to hide furniture, or set `show_furniture: false` to hide it by default. No floor-map data is bundled.
+- Live Home Assistant registration and visual alignment on real robots still require verification.
+
 # v0.15.0 — automation support, map-layer motion, scroll stability (bundled card v0.10.0)
 
 - With live MQTT enabled, native event entities expose **Cleaning events** and **Robot and dock error events**. With local plans enabled, **Cleaning plan events** is also exposed. A native sensor, **Last observed cleaning result**, reports the last observed end and its timestamp/partial flag. This result is runtime-local; when local history is enabled, a restart can fall back to the last retained observed session, with its outcome unverified.
