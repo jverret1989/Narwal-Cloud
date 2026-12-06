@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.11.1 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.11.2 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);

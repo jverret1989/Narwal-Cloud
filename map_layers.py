@@ -57,7 +57,14 @@ def decode_layers(m,s):
                 kind=first(f,2)
                 if center is None or width is None or height is None or angle is None or not isinstance(kind,int): continue
                 if not (0<width<=s['width'] and 0<height<=s['height'] and abs(angle)<=360 and inside(s,center)): continue
-                rad=math.radians(angle); c=math.cos(rad); sn=math.sin(rad)
+                # Beds and sofas use clockwise angles in the app's furniture frame.
+                # The original 0/180-degree captures could not distinguish the sign.
+                # A subsequent capture with 90/269.955-degree rotations showed the
+                # opposite facing direction. Correct the full angle before projecting
+                # into Y-up map cells; preserve the other families' prior convention.
+                # Related bed/sofa variants use this convention provisionally.
+                rad=math.radians(-angle if kind in (1,2,3,13,14,15,16,30) else angle)
+                c=math.cos(rad); sn=math.sin(rad)
                 corners=[(center[0]+x*c-y*sn,center[1]+x*sn+y*c) for x,y in ((-width/2,-height/2),(width/2,-height/2),(width/2,height/2),(-width/2,height/2))]
                 if all(inside(s,p) for p in corners): objects.append({'type_code':kind,'points':corners})
             except (ValueError,TypeError,OverflowError,IndexError): continue
