@@ -4,6 +4,7 @@ from homeassistant.helpers import entity_platform, entity_registry
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN
+from .local_plans import ID_RE
 
 SPECS = (
     ('wash_mop', 'Wash mop', 'mdi:waves'),
@@ -22,12 +23,32 @@ async def async_setup_entry(hass, entry, async_add_entities):
         platform = entity_platform.async_get_current_platform()
         registry = entity_registry.async_get(hass)
         active = True
+        prefix = f'{coordinator.client.region}:{coordinator.device_id}:plan:'
 
         async def discover_plans():
-            if not active or plans.stopping:
-                return True
+            if not active or plans.stopping or plans.error:
+                return True  # Never purge registry entries on a failed storage load/write.
+            # Remove only generated plan buttons owned by this config entry and
+            # robot, including disabled or orphaned entries from older releases.
+            # Registry removal also unloads the live entity via HA's registry event.
+            removed = set()
+            for registered in (entity_registry.async_entries_for_config_entry(registry, entry.entry_id)
+                               if plans.storage_confirmed else []):
+                uid = registered.unique_id
+                if (registered.domain == 'button' and registered.platform == DOMAIN
+                        and uid.startswith(prefix) and ID_RE.fullmatch(uid[len(prefix):])
+                        and uid[len(prefix):] not in plans.plans):
+                    registry.async_remove(registered.entity_id)
+                    removed.add(uid[len(prefix):])
+            # Handle any remaining live-only buttons (e.g. a partial addition).
+            # A registered entity is already being removed by HA's registry event;
+            # don't invoke removal twice. Only remove live-only entities if they
+            # did not have a registry entry at the beginning of reconciliation.
             existing = {entity.pid: entity for entity in platform.entities.values()
                         if isinstance(entity, PlanButton)}
+            for pid, entity in existing.items():
+                if plans.storage_confirmed and pid not in plans.plans and pid not in removed:
+                    await entity.async_remove(force_remove=True)
             new = []
             for pid, plan in plans.plans.items():
                 if pid in existing:

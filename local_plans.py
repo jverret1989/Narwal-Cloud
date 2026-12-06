@@ -69,6 +69,7 @@ class LocalPlans:
         self.error = None
         self.plan_listeners = set()
         self.buttons_sync_pending = False
+        self.storage_confirmed = False
 
     async def load(self):
         try:
@@ -94,6 +95,7 @@ class LocalPlans:
                     raise ValueError('Invalid result')
                 loaded[pid]={**plan,'id':pid,'last_slot':last_slot,'last_result':result}
             self.plans=loaded
+            self.storage_confirmed = True
         except (KeyError,TypeError,ValueError,OSError,HomeAssistantError):
             self.error='Could not read saved cleaning plans. Schedules disabled; check storage before retrying.'
             _LOGGER.warning(self.error)
@@ -135,6 +137,7 @@ class LocalPlans:
         old_ids = set(self.plans)
         old_names = {k:v['name'] for k,v in self.plans.items()}
         self.plans=plans
+        self.storage_confirmed = True
         if old_ids != set(plans) or any(old_names.get(k)!=v['name'] for k,v in plans.items()):
             await self.sync_buttons()
         self.live.notify()
@@ -153,7 +156,7 @@ class LocalPlans:
                 if not self.buttons_sync_pending:
                     _LOGGER.exception('Could not update local plan button entities; will retry')
         if retry and not self.buttons_sync_pending:
-            _LOGGER.warning('Some local plan buttons were not registered; will retry')
+            _LOGGER.warning('Some local plan button changes were not completed; will retry')
         self.buttons_sync_pending = retry
 
     def attributes(self):

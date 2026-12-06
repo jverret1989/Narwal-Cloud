@@ -1,3 +1,9 @@
+# v0.16.1 — shortcut cleanup and continuous activity animation (bundled card v0.11.1)
+
+- Permanently deleting a local plan also removes its generated button from Home Assistant's entity registry. Startup reconciles stale buttons left by earlier releases, including disabled entries, only for the current config entry and robot. Missing or unreadable plan storage suppresses cleanup until a successful load or write. Other buttons and surviving plan IDs are unchanged. Automations and dashboard references to deleted buttons are not rewritten; remove or update those references yourself.
+- Keep the activity icon and halo mounted while the activity type and icon are unchanged, so telemetry no longer resets their CSS animations. Status text, progress and other card content still update. Actual activity changes start the corresponding new animation; reduced-motion behavior is retained.
+- Cumulative from v0.16.0. No new cloud calls or changes to physical cleaning commands.
+
 # v0.16.0 — capability-driven multi-model groundwork (bundled card v0.11.0)
 
 - Use the cloud-discovered product ID as the Home Assistant device model; expose a diagnostic **Product ID** sensor even if no timed maintenance counters are returned. Successful empty counter lists are accepted; malformed responses, auth failures and endpoint errors still fail. For new empty-counter setups, read-only MQTT status is enabled in the currently mapped broker regions (US, EU, IL, CN). No physical controls are enabled automatically.

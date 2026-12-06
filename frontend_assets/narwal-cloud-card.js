@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.11.0 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.11.1 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -405,7 +405,30 @@ class NarwalCloudCard extends HTMLElement {
       const previousMin=existing.style.minHeight, previousSizing=existing.style.boxSizing;
       existing.style.boxSizing='border-box';existing.style.minHeight=`${existing.getBoundingClientRect().height}px`;
       if(existingStyle.textContent!==style.textContent)existingStyle.textContent=style.textContent;
-      existing.replaceChildren(...card.childNodes);
+      // Keep the animated status attached to the document. Moving even the
+      // same node through replaceChildren restarts CSS animations in browsers.
+      const currentStatus=existing.querySelector(':scope > .activity');
+      const nextStatus=card.querySelector(':scope > .activity');
+      const currentHeader=existing.querySelector(':scope > .header');
+      const nextHeader=card.querySelector(':scope > .header');
+      if(currentStatus&&nextStatus&&currentHeader&&nextHeader&&
+         currentStatus.className===nextStatus.className&&
+         currentStatus.querySelector('.orb ha-icon')?.getAttribute('icon')===nextStatus.querySelector('.orb ha-icon')?.getAttribute('icon')){
+        if(!currentHeader.isEqualNode(nextHeader))currentHeader.replaceWith(nextHeader);
+        if(!currentStatus.isEqualNode(nextStatus)){
+          // Only replace the changing status text/timer. The orb and its halo
+          // continue on the same animation timeline.
+          const oldCopy=currentStatus.querySelector('.activity-copy');
+          const newCopy=nextStatus.querySelector('.activity-copy');
+          if(oldCopy&&newCopy&&!oldCopy.isEqualNode(newCopy))oldCopy.replaceWith(newCopy);
+          const oldPercent=currentStatus.querySelector('.percent');
+          const newPercent=nextStatus.querySelector('.percent');
+          if(oldPercent&&newPercent){if(oldPercent.textContent!==newPercent.textContent)oldPercent.textContent=newPercent.textContent;}
+          else if(oldPercent)oldPercent.remove();else if(newPercent)currentStatus.append(newPercent);
+        }
+        while(currentStatus.nextSibling)currentStatus.nextSibling.remove();
+        while(nextStatus.nextSibling)existing.append(nextStatus.nextSibling);
+      }else existing.replaceChildren(...card.childNodes);
       existing.style.minHeight=previousMin;existing.style.boxSizing=previousSizing;
     }else this.shadowRoot.replaceChildren(style,card);
     const targetMode=!prefVisible?'hidden':this._preferencesOpen?'open':'collapsed';
