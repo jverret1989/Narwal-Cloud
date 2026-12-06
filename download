@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+secrets.yaml
+.storage/
+config_entry-*.json
+*diagnostics*.json
+*.log
+.vscode/

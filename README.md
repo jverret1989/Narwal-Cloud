@@ -1,3 +1,8 @@
+# v0.15.3 — furniture orientation correction (bundled card v0.10.3)
+
+- Correct headboard/backrest orientation for beds and sofas and tank orientation for toilets by aligning original SVG art with the appropriate local footprint edge. Preserve footprint, size, center and robot-reported rotation. Compare types 2, 14 and 28 against official-app screenshots and captured map geometry; related types use the same convention provisionally. Other furniture types are unchanged pending evidence. No manual assignment or extra cloud calls. Live alignment and other models still need verification.
+- Cumulative update from v0.15.2; plan registration, automations and other backend behavior are unchanged.
+
 # v0.15.2 — automatic furniture classification (bundled card v0.10.2)
 
 - Interpret furniture type codes from the robot's VisionData furniture records using the documented Narwal enum (see THIRD_PARTY_NOTICES.md). Draw original SVG symbols at the reported location, size and rotation. No manual mapping, app assets, or new network requests required. Unknown codes retain a neutral footprint. The previous `furniture_types` overrides are ignored; the editor no longer offers them. `show_furniture` and the map layer toggle remain supported.
