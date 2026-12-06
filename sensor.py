@@ -10,6 +10,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
     if coordinator.live is not None:
         from .live_sensor import LiveSensor, SPECS
         async_add_entities([LiveSensor(coordinator, *spec) for spec in SPECS])
+        from .automation_sensor import LastCleaningResultSensor
+        async_add_entities([LastCleaningResultSensor(coordinator)])
         if coordinator.live.history_enabled:
             from .history_sensor import HistorySensor, SPECS as HISTORY_SPECS
             async_add_entities([HistorySensor(coordinator, *spec) for spec in HISTORY_SPECS])

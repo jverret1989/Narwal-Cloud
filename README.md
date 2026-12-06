@@ -1,3 +1,36 @@
+# v0.15.0 — automation support, map-layer motion, scroll stability (bundled card v0.10.0)
+
+- With live MQTT enabled, native event entities expose **Cleaning events** and **Robot and dock error events**. With local plans enabled, **Cleaning plan events** is also exposed. A native sensor, **Last observed cleaning result**, reports the last observed end and its timestamp/partial flag. This result is runtime-local; when local history is enabled, a restart can fall back to the last retained observed session, with its outcome unverified.
+- Each saved local plan gets a native **Run <plan name>** button with a stable unique ID tied to its plan ID. New plans appear without reload; editing a plan retains its ID. Deleted plans cannot execute; their old button becomes unavailable and is not recreated on reload. The registry entry can be removed manually if desired. Availability depends on current status, map and room validity. Button presses use the same guarded local plan command as the card. No new schedules or automations are created and existing schedules retain their idle-only rule.
+- The event bus event `narwal_maintenance_event` contains `entry_id`, `event_type`, and event-specific data. Use Developer Tools → Events to inspect the actual payload, then use an event trigger in an automation. Native event entities provide the same event types as attributes. No raw geometry, authentication details or device serials are emitted.
+
+| Event type | Additional data | Meaning |
+|---|---|---|
+| `cleaning_started` | `task_code` | Observed transition from a known non-cleaning baseline to cleaning; not replayed at startup mid-clean |
+| `cleaning_ended` | `outcome`, `ended_at`, `partial` | Observed return to idle after a cleaning session; **not verified successful completion** |
+| `cleaning_interruption_requested` | `command` | Stop or dock command acknowledged during cleaning; not proof of interruption |
+| `error_reported` / `error_cleared` | `code`, `level` | Changes in decoded robot-reported error codes; dock/robot source and descriptions are not verified |
+| `plan_result` | `plan_id`, `plan_name`, `status`, `scheduled`, `at` | Persisted attempt/acknowledgment/failure/skip; acknowledgment does not mean cleaning completed |
+
+Plan result statuses: `attempting`, `acknowledged`, `failed_or_unconfirmed`, `skipped_overlap`, `skipped_busy`. Filter by `scheduled: true` for automatic runs. Plan names are intentionally available to local automations. No cloud history import or retrospective events. Partial sessions may be reported after disconnects; no successful completion inferred from idle. An end event can be delayed until the robot returns to idle, including after station tasks. Do not use observed ends as proof of successful cleaning. Unobserved events during downtime cannot be recovered.
+
+Example notification trigger (use the actual entry_id from your own event payload):
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: narwal_maintenance_event
+    event_data:
+      entry_id: YOUR_ENTRY_ID
+      event_type: plan_result
+      scheduled: true
+      status: failed_or_unconfirmed
+```
+
+Frontend: Map layers opens and closes using a 260 ms measured-height animation, rotating chevron and reduced-motion support. Telemetry redraws are deferred during animations, coalesced to at most roughly one per 300 ms, preserve the outer card element and restore ancestor scroll offsets synchronously. This addresses a plausible cause of desktop scroll jumps; actual HA dashboard behavior still requires live testing. All card configs and stored plans remain compatible; no YAML changes required.
+
+Tests: Python/JS syntax, simulated event routing/observed status/error transitions, plan button create/edit/delete/press and stale-map guards, scheduler persistence/deduplication/failure, Chromium rapid telemetry/scroll offsets/animations/reduced motion. These are simulations, not a live Home Assistant or hardware test. No private map data included.
+
 # v0.14.2 — explicit legacy button cleanup (bundled card v0.9.2)
 
 - Older cards: open the visual editor, click **Remove saved action button references**, then Save. The action is available even when entity registry discovery fails. It removes the six optional button fields and per-part reset references, including custom overrides, while retaining the rest of the configuration.

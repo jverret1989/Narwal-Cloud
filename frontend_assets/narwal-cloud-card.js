@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.9.2 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.10.0 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -28,7 +28,16 @@ class NarwalCloudCard extends HTMLElement {
     this._hass=h; if(!this._config)return;
     const refs=['entity','map_entity','refresh_entity','wash_entity','dry_entity','wash_and_dry_entity','empty_entity','history_entity','charging_entity','battery_entity','drying_progress_entity','drying_remaining_entity','drying_elapsed_entity','drying_total_entity','freshness_entity','settings_refresh_entity'].map(k=>this._ref(k)).concat((this._config.maintenance||[]).flatMap(x=>[x.entity,this._resetRef(x)]));
     refs.push(...(h.states[this._config.entity]?.attributes?.settings_entities||[]).map(x=>x.entity)); const sig=JSON.stringify(refs.map(id=>{const s=h.states[id];return s?[s.state,s.attributes]:null;}));
-    if(sig!==this._signature){if(this._prefsMotion){this._deferredHassRender=true;return;}if(this._tab==='plans'&&this.shadowRoot.activeElement?.dataset?.planEdit)return;this._signature=sig;this._render();}
+    if(sig!==this._signature){
+      if(this._prefsMotion||this._layerMotion){this._deferredHassRender=true;return;}
+      if(this._tab==='plans'&&this.shadowRoot.activeElement?.dataset?.planEdit)return;
+      const delay=300-(performance.now()-(this._lastRenderAt??-Infinity));
+      if(delay>0&&this.shadowRoot.querySelector('ha-card.shell')){
+        if(!this._telemetryTimer)this._telemetryTimer=setTimeout(()=>{this._telemetryTimer=null;if(this.isConnected)this.hass=this._hass;},delay+5);
+        return;
+      }
+      this._signature=sig;this._render();
+    }
   }
   getCardSize(){return 8;}
   static getStubConfig(){return {entity:''};}
@@ -48,7 +57,27 @@ class NarwalCloudCard extends HTMLElement {
   _mapTool(icon,label,fn,disabled){const b=this._button('','map-tool',fn,disabled);const i=this._el('ha-icon');i.setAttribute('icon',icon);b.append(i);b.title=label;b.setAttribute('aria-label',label);return b;}
   _clearMessage(){clearTimeout(this._messageTimer);this._messageTimer=null;this._message='';}
   _notice(text,timeout=0){this._clearMessage();this._message=text;if(timeout)this._messageTimer=setTimeout(()=>{this._clearMessage();this._render();},timeout);}
-  disconnectedCallback(){if(this._messageTimer)this._clearMessage();}
+  disconnectedCallback(){if(this._messageTimer)this._clearMessage();clearTimeout(this._telemetryTimer);this._telemetryTimer=null;this._layerMotion?.cancel();this._layerMotion=null;}
+  _scrollSnapshot(){
+    const found=new Set(), result=[];
+    const add=e=>{if(e instanceof Element&&!found.has(e)){found.add(e);if(e.scrollTop||e.scrollLeft)result.push([e,e.scrollTop,e.scrollLeft]);}};
+    let n=this;while(n){add(n);n=n.assignedSlot||n.parentNode||(n instanceof ShadowRoot?n.host:null);}
+    add(document.scrollingElement);return result;
+  }
+  _restoreScroll(positions){for(const [e,top,left] of positions){if(!e.isConnected)continue;if(e.scrollTop!==top||e.scrollLeft!==left)e.scrollTo({top,left,behavior:'instant'});}}
+  _flushDeferred(){if(!this._prefsMotion&&!this._layerMotion&&this._deferredHassRender){this._deferredHassRender=false;this._signature='';this.hass=this._hass;}}
+  _toggleLayers(panel,header,body){
+    const start=body.getBoundingClientRect().height;
+    this._layerMotion?.cancel();this._layerMotion=null;
+    const open=this._layerOpen=!this._layerOpen;
+    panel.classList.toggle('is-open',open);header.setAttribute('aria-expanded',String(open));
+    body.hidden=false;body.inert=true;body.style.height='';
+    const target=open?body.getBoundingClientRect().height:0;
+    const finish=()=>{body.style.height='';body.hidden=!open;body.inert=!open;this._layerMotion=null;this._flushDeferred();};
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||!body.animate||Math.abs(start-target)<1){finish();return;}
+    const animation=body.animate([{height:`${start}px`,opacity:open?.45:1},{height:`${target}px`,opacity:open?1:.45}],{duration:260,easing:'cubic-bezier(.2,.75,.25,1)',fill:'both'});
+    this._layerMotion=animation;animation.onfinish=()=>{if(this._layerMotion!==animation)return;animation.cancel();finish();};
+  }
   async _call(domain,service,id,data={},confirmation=''){
     if(this._busy||!this._hass||!id)return;
     if(confirmation&&!window.confirm(confirmation))return;
@@ -210,6 +239,9 @@ class NarwalCloudCard extends HTMLElement {
   _render(){
     if(!this._config||!this._hass)return;
     if(!this._config.entity){const c=this._el('ha-card');c.style.padding='20px';c.textContent='Select your Narwal Cloud vacuum in the visual card editor.';this.shadowRoot.replaceChildren(c);return;}
+    this._lastRenderAt=performance.now();
+    const scrollPositions=this._scrollSnapshot();
+    this._layerMotion?.cancel();this._layerMotion=null;
     const oldSlot=this.shadowRoot.querySelector('.preferences-slot');
     const oldMotion=this._prefsMotion;
     const oldHeight=oldSlot&&!oldSlot.closest('[hidden]')?oldSlot.getBoundingClientRect().height:null;
@@ -246,7 +278,16 @@ class NarwalCloudCard extends HTMLElement {
     }
     const map=this._el('div','map');const pic=ma.entity_picture;
     const shown=preview||ma;const vector=preview?this._vector(preview,Object.entries(preview.rooms||{}),new Set(),true):this._available(m)?this._vector(ma,rooms,blocked):null;
-    if(mapEnabled&&vector){const layerBar=this._el('details','layer-options');layerBar.open=!!this._layerOpen;layerBar.addEventListener('toggle',()=>this._layerOpen=layerBar.open);const summary=this._el('summary','layer-heading');const layerIcon=this._el('ha-icon');layerIcon.setAttribute('icon','mdi:layers-outline');const layerChevron=this._el('ha-icon','layer-chevron');layerChevron.setAttribute('icon','mdi:chevron-down');summary.append(layerIcon,this._el('strong','','Map layers'),this._el('span','layer-count',`${Object.values(this._layers).filter(Boolean).length} on`),layerChevron);layerBar.append(summary);const choices=this._el('div','layer-grid');for(const [k,label] of [['names','Room names'],['carpets','Carpets'],['vision','Furniture (experimental)'],['restrictions','Restrictions'],['trail','Cleaning trail'],['positions','Robot & dock']]){if(preview&&['restrictions','trail','positions'].includes(k))continue;const btn=this._button('','layer-choice'+(this._layers[k]?' selected':''),()=>{this._layerOpen=true;this._layers[k]=!this._layers[k];this._render();});const mark=this._el('ha-icon');mark.setAttribute('icon',this._layers[k]?'mdi:check-circle':'mdi:circle-outline');btn.append(mark,this._el('span','',label));btn.setAttribute('aria-label',label);btn.setAttribute('aria-pressed',String(this._layers[k]));choices.append(btn);}layerBar.append(choices);clean.append(layerBar);}
+    if(mapEnabled&&vector){
+      const layerBar=this._el('div','layer-options'+(this._layerOpen?' is-open':''));
+      const layerIcon=this._el('ha-icon');layerIcon.setAttribute('icon','mdi:layers-outline');
+      const layerChevron=this._el('ha-icon','layer-chevron');layerChevron.setAttribute('icon','mdi:chevron-down');
+      const body=this._el('div','layer-body');body.hidden=!this._layerOpen;body.inert=!this._layerOpen;
+      const summary=this._button('','layer-heading',()=>this._toggleLayers(layerBar,summary,body));summary.setAttribute('aria-expanded',String(!!this._layerOpen));summary.setAttribute('aria-label','Map layers');
+      summary.append(layerIcon,this._el('strong','','Map layers'),this._el('span','layer-count',`${Object.values(this._layers).filter(Boolean).length} on`),layerChevron);layerBar.append(summary);
+      const choices=this._el('div','layer-grid');
+      for(const [k,label] of [['names','Room names'],['carpets','Carpets'],['vision','Furniture (experimental)'],['restrictions','Restrictions'],['trail','Cleaning trail'],['positions','Robot & dock']]){if(preview&&['restrictions','trail','positions'].includes(k))continue;const btn=this._button('','layer-choice'+(this._layers[k]?' selected':''),()=>{this._layerOpen=true;this._layers[k]=!this._layers[k];this._render();});const mark=this._el('ha-icon');mark.setAttribute('icon',this._layers[k]?'mdi:check-circle':'mdi:circle-outline');btn.append(mark,this._el('span','',label));btn.setAttribute('aria-label',label);btn.setAttribute('aria-pressed',String(this._layers[k]));choices.append(btn);}body.append(choices);layerBar.append(body);clean.append(layerBar);
+    }
     if(vector){map.append(vector);}
     else if(preview){map.append(this._el('div','empty','Preview geometry is not supported for this saved map.'));}
     else if(this._available(m)&&typeof pic==='string'&&pic.startsWith('/')&&!pic.startsWith('//')){
@@ -295,9 +336,20 @@ class NarwalCloudCard extends HTMLElement {
     style.textContent+=`.compact-preferences{padding:10px 12px;margin-top:12px}.preferences-header{display:flex;align-items:center;gap:10px;justify-content:space-between;width:100%;text-align:left;background:transparent;border:0;padding:3px 0;color:var(--primary-text-color);font:inherit;cursor:pointer}.preferences-copy{flex:1;min-width:0;display:grid;gap:4px}.preferences-copy small{line-height:1.4;font-size:11px;color:var(--secondary-text-color)}.preferences-header ha-icon{color:var(--accent);flex:none}.preferences-body .mode-tile{min-height:60px;padding:9px 10px}.preferences-body .segment-section{margin-top:10px}.preferences-body .mode-tiles{margin-top:9px}.selection-hint{color:var(--secondary-text-color);font-size:12px;line-height:1.4;margin:10px 2px 0}.preferences-header:disabled{cursor:default;opacity:.7}`;
     style.textContent+=`.advanced-setting{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--divider-color,#ddd)}.advanced-setting:last-child{border-bottom:0}.advanced-setting>ha-icon{color:var(--accent);flex:none}.advanced-copy{min-width:0;flex:1;display:grid;gap:4px}.advanced-copy strong{font-size:13px}.advanced-setting select,.advanced-setting input{max-width:45%;min-width:0;padding:8px;border:1px solid var(--divider-color,#ddd);background:var(--card-background-color,#fff);color:var(--primary-text-color);border-radius:9px;font:inherit}.advanced-toggle{border:0;border-radius:18px;background:var(--disabled-color,#aaa);width:42px;height:24px;flex:none;cursor:pointer;padding:3px;text-align:left}.advanced-toggle.on{background:var(--accent)}.advanced-toggle span{display:block;width:18px;height:18px;border-radius:50%;background:white;transition:transform .15s}.advanced-toggle.on span{transform:translateX(18px)}.unknown-switch,.number-setting{display:flex;gap:4px;align-items:center;justify-content:flex-end}.number-setting input{max-width:65px;width:65px}.number-setting .segment{padding:7px}.advanced-setting select:disabled,.advanced-setting input:disabled{opacity:.55}`;
     style.textContent+=`.plan-heading{display:flex;align-items:flex-start;gap:8px}.plan-copy{flex:1;min-width:0;display:grid;gap:6px;overflow-wrap:anywhere}.plan-status{font-size:11px;border-radius:12px;padding:5px 8px;background:var(--card-background-color,#fff);white-space:nowrap}.plan-status.active{color:var(--accent)}.plan-time{font-size:15px;font-weight:600;margin-top:12px}.plan-note{display:block;line-height:1.5;margin-top:8px}.plan-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}.plans>.start{margin-top:14px;width:100%}.plan-field{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:11px 0}.plan-field input,.plan-field select{box-sizing:border-box;width:55%;min-width:0;padding:8px;border:1px solid var(--divider-color,#ddd);background:var(--card-background-color,#fff);color:var(--primary-text-color);border-radius:8px;font:inherit}.plan-check{display:flex;align-items:center;gap:9px;margin:12px 0}.plan-check input{accent-color:var(--accent);width:18px;height:18px}.plan-form .chips{margin-top:8px}.plan-form .start{padding:10px 15px}.plan-form .chip{padding:7px 10px}`;
-    style.textContent+=`.map-tools{display:flex;align-items:center;gap:6px}.auto-map-label{font-size:10px;color:var(--secondary-text-color);white-space:nowrap}.map-tool{width:36px;height:36px;display:grid;place-items:center;padding:0;background:var(--surface);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 15%,transparent);border-radius:12px;cursor:pointer}.map-tool ha-icon{--mdc-icon-size:19px}.map-tool:disabled{opacity:.4;cursor:default}.layer-options{border:1px solid var(--divider-color,#e6e7ed);background:var(--surface);border-radius:14px;margin:8px 0 10px;overflow:hidden}.layer-options summary.layer-heading{display:flex;align-items:center;gap:8px;padding:11px 12px;color:var(--primary-text-color);list-style:none}.layer-heading::-webkit-details-marker{display:none}.layer-heading ha-icon{--mdc-icon-size:18px;color:var(--accent)}.layer-count{margin-left:auto;font-size:11px;color:var(--secondary-text-color)}.layer-chevron{transition:transform .2s}.layer-options[open] .layer-chevron{transform:rotate(180deg)}.layer-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0 10px 10px}.layer-choice{display:flex;align-items:center;text-align:left;gap:7px;min-height:36px;padding:8px;border:1px solid var(--divider-color,#e6e7ed);border-radius:10px;background:var(--card-background-color,#fff);color:var(--secondary-text-color);font:inherit;cursor:pointer}.layer-choice.selected{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 25%,transparent)}.layer-choice ha-icon{--mdc-icon-size:16px;flex:none}.layer-choice span{overflow-wrap:anywhere}.layer-choice:disabled{opacity:.5}@media(prefers-reduced-motion:reduce){.layer-chevron{transition:none}}`;
+    style.textContent+=`.map-tools{display:flex;align-items:center;gap:6px}.auto-map-label{font-size:10px;color:var(--secondary-text-color);white-space:nowrap}.map-tool{width:36px;height:36px;display:grid;place-items:center;padding:0;background:var(--surface);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 15%,transparent);border-radius:12px;cursor:pointer}.map-tool ha-icon{--mdc-icon-size:19px}.map-tool:disabled{opacity:.4;cursor:default}.layer-options{border:1px solid var(--divider-color,#e6e7ed);background:var(--surface);border-radius:14px;margin:8px 0 10px;overflow:hidden}.layer-options .layer-heading{width:100%;border:0;background:transparent;font:inherit;cursor:pointer;text-align:left;display:flex;align-items:center;gap:8px;padding:11px 12px;color:var(--primary-text-color);list-style:none}.layer-heading::-webkit-details-marker{display:none}.layer-heading ha-icon{--mdc-icon-size:18px;color:var(--accent)}.layer-count{margin-left:auto;font-size:11px;color:var(--secondary-text-color)}.layer-chevron{transition:transform .2s}.layer-options.is-open .layer-chevron{transform:rotate(180deg)}.layer-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0 10px 10px}.layer-choice{display:flex;align-items:center;text-align:left;gap:7px;min-height:36px;padding:8px;border:1px solid var(--divider-color,#e6e7ed);border-radius:10px;background:var(--card-background-color,#fff);color:var(--secondary-text-color);font:inherit;cursor:pointer}.layer-choice.selected{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 25%,transparent)}.layer-choice ha-icon{--mdc-icon-size:16px;flex:none}.layer-choice span{overflow-wrap:anywhere}.layer-choice:disabled{opacity:.5}@media(prefers-reduced-motion:reduce){.layer-chevron{transition:none}}`;
     style.textContent+=`.preferences-slot{display:flow-root;min-height:0}.preferences-slot[aria-hidden="true"]{pointer-events:none}`;
-    this.shadowRoot.replaceChildren(style,card);
+    style.textContent+=`.layer-body{overflow:hidden;display:flow-root}.layer-body[hidden]{display:none!important}.layer-heading:disabled{cursor:default;opacity:.7}`;
+    // Keep the same outer card element mounted through telemetry updates. Replacing
+    // the entire root can invalidate Home Assistant's scroll anchor and focus.
+    const existing=this.shadowRoot.querySelector('ha-card.shell');
+    const existingStyle=this.shadowRoot.querySelector('style');
+    if(existing&&existingStyle){
+      const previousMin=existing.style.minHeight, previousSizing=existing.style.boxSizing;
+      existing.style.boxSizing='border-box';existing.style.minHeight=`${existing.getBoundingClientRect().height}px`;
+      if(existingStyle.textContent!==style.textContent)existingStyle.textContent=style.textContent;
+      existing.replaceChildren(...card.childNodes);
+      existing.style.minHeight=previousMin;existing.style.boxSizing=previousSizing;
+    }else this.shadowRoot.replaceChildren(style,card);
     const targetMode=!prefVisible?'hidden':this._preferencesOpen?'open':'collapsed';
     const previousMode=this._prefMode;this._prefMode=targetMode;
     this._prefsMotion=null;
@@ -315,9 +367,11 @@ class NarwalCloudCard extends HTMLElement {
         const motion={mode:targetMode,end:performance.now()+duration};this._prefsMotion=motion;
         prefSlot.style.height=`${oldHeight}px`;void prefSlot.offsetHeight;
         const animation=prefSlot.animate([{height:`${oldHeight}px`},{height:`${targetHeight}px`}],{duration,easing:'cubic-bezier(.2,.75,.25,1)',fill:'both'});
-        motion.animation=animation;animation.onfinish=()=>{if(this._prefsMotion!==motion)return;settings.hidden=!prefVisible;prefBody.hidden=!this._preferencesOpen;settings.inert=false;prefBody.inert=false;prefSlot.removeAttribute('aria-hidden');prefSlot.style.overflow='';prefSlot.style.height='';animation.cancel();this._prefsMotion=null;if(this._deferredHassRender){this._deferredHassRender=false;this._signature='';this.hass=this._hass;}};
+        motion.animation=animation;animation.onfinish=()=>{if(this._prefsMotion!==motion)return;settings.hidden=!prefVisible;prefBody.hidden=!this._preferencesOpen;settings.inert=false;prefBody.inert=false;prefSlot.removeAttribute('aria-hidden');prefSlot.style.overflow='';prefSlot.style.height='';animation.cancel();this._prefsMotion=null;this._flushDeferred();};
       }
     }
+    this._restoreScroll(scrollPositions);
+    this._flushDeferred();
   }
 }
 

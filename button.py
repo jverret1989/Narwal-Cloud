@@ -12,6 +12,22 @@ SPECS = (
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
+    if coordinator.live and coordinator.live.plans:
+        plans = coordinator.live.plans
+        known = {}
+        def discover_plans():
+            new = []
+            for pid, plan in plans.plans.items():
+                if pid not in known:
+                    known[pid] = PlanButton(coordinator, pid, plan['name'])
+                    new.append(known[pid])
+                else:
+                    known[pid]._attr_name = 'Run ' + plan['name']
+            if new:
+                async_add_entities(new)
+        discover_plans()
+        plans.plan_listeners.add(discover_plans)
+        entry.async_on_unload(lambda: plans.plan_listeners.discard(discover_plans))
     if coordinator.live and coordinator.live.station_controls_enabled:
         async_add_entities([StationButton(coordinator, *spec) for spec in SPECS])
     if coordinator.live and coordinator.live.settings_enabled:
@@ -93,3 +109,24 @@ class RefreshSettingsButton(StationButton):
         from .settings_protocol import GET_CONFIG
         return self.live.ready and GET_CONFIG+'/response' in self.live.control_subscriptions
     async def async_press(self): await self.live.async_refresh_settings()
+
+
+class PlanButton(StationButton):
+    """Stable plan ID, never automatically runs or embeds plan data in YAML."""
+    def __init__(self, coordinator, pid, name):
+        super().__init__(coordinator, 'plan:' + pid, 'Run ' + name, 'mdi:play-circle-outline')
+        self.pid = pid
+        self._attr_unique_id = f'{coordinator.client.region}:{coordinator.device_id}:plan:{pid}'
+
+    @property
+    def available(self):
+        plans = self.live.plans
+        plan = plans.plans.get(self.pid) if plans else None
+        snapshot = self.live.map_snapshot
+        return bool(plan and not plans.stopping and not plans.error and snapshot
+                    and snapshot['map_id'] == plan['map_id'] == self.live.base.get('map_id')
+                    and set(plan['rooms']) <= ({int(r) for r in snapshot['rooms']} - {int(r) for r in snapshot['blocked']})
+                    and self.live.base_is_fresh() and not self.live.clean_start_block_reason())
+
+    async def async_press(self):
+        await self.live.plans.command('run_plan', {'id':self.pid})

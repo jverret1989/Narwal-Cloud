@@ -26,7 +26,7 @@ from .live_protocol import task_code
 from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, decode_config, encode_setting
 from .const import OPTION_SETTINGS, OPTION_PLANS
 from homeassistant.helpers.storage import Store
-from .control_protocol import COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload, clean_start_block
+from .control_protocol import CLEANING, COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload, clean_start_block
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 _LOGGER = logging.getLogger(__name__)
@@ -115,6 +115,8 @@ class LiveStatus:
         self.saved_maps_last_attempt = 0.0
         self.saved_maps_active_id = None
         self.history = HistoryTracker()
+        from .automation_events import AutomationEvents
+        self.automation_events = AutomationEvents(self)
         self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
         self.capability_flags = {}
         self.capability_fields = []
@@ -396,6 +398,7 @@ class LiveStatus:
         self._cancel_control()
         self.connection_state = 'Subscribing' if success else 'Disconnected'
         if not success:
+            self.automation_events.disconnected()
             self.last_error = 'MQTT connection rejected or lost'
             self.refresh_auth |= auth_failure
         self.changed.set()
@@ -521,6 +524,8 @@ class LiveStatus:
         self.base_confirmed = True
         self.last_base_update = datetime.now(timezone.utc).isoformat()
         self.last_message = self.last_base_update
+        if self.base_is_fresh():
+            self.automation_events.observe(data, datetime.now(timezone.utc))
         self._history_observe()
         self.notify()
 
@@ -660,6 +665,8 @@ class LiveStatus:
             self.control_last_result = {'command': command, **reply, **({'requested_value': value} if value is not None else {})}
             if reply.get('result_code') != 1:
                 raise HomeAssistantError(f"Narwal rejected {command} (result {reply.get('result_code')}).")
+            if command in ('stop', 'dock') and task_code(base,1) in CLEANING:
+                self.automation_events.interrupt(command)
             # Re-read state once, but never resend a physical action.
             await asyncio.sleep(2)
             after = None

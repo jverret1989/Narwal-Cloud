@@ -67,6 +67,7 @@ class LocalPlans:
         self.task = None
         self.stopping = False
         self.error = None
+        self.plan_listeners = set()
 
     async def load(self):
         try:
@@ -130,7 +131,15 @@ class LocalPlans:
             self.error='Could not persist cleaning plans. Schedules disabled.'
             self.live.notify()
             raise HomeAssistantError(self.error) from err
+        old_ids = set(self.plans)
+        old_names = {k:v['name'] for k,v in self.plans.items()}
         self.plans=plans
+        if old_ids != set(plans) or any(old_names.get(k)!=v['name'] for k,v in plans.items()):
+            for callback in tuple(self.plan_listeners):
+                try:
+                    callback()
+                except Exception:
+                    _LOGGER.exception('Could not update local plan button entities')
         self.live.notify()
 
     def attributes(self):
@@ -191,23 +200,24 @@ class LocalPlans:
             else:
                 raise ServiceValidationError('Unknown plan command.')
 
-    async def _result(self, plan, status, slot=None):
+    async def _result(self, plan, status, slot=None, *, scheduled=False):
         now=dt_util.now()
         updated={**plan,'last_result':{'at':now.isoformat(),'status':status}}
         if slot is not None: updated['last_slot']=slot
         await self._save({**self.plans,plan['id']:updated})
+        self.live.automation_events.emit('plan_result', plan_id=plan['id'], plan_name=plan['name'], status=status, scheduled=scheduled, at=now.isoformat())
         return updated
 
     async def _attempt(self, plan, slot=None, *, scheduled=False):
         self._check()
-        plan=await self._result(plan,'attempting',slot)
+        plan=await self._result(plan,'attempting',slot,scheduled=scheduled)
         self._check()
         try:
             await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],expected_map_id=plan['map_id'],allow_mop_drying=not scheduled)
         except HomeAssistantError:
-            await self._result(plan,'failed_or_unconfirmed')
+            await self._result(plan,'failed_or_unconfirmed',scheduled=scheduled)
             raise
-        await self._result(plan,'acknowledged')
+        await self._result(plan,'acknowledged',scheduled=scheduled)
 
     async def tick(self, now):
         if self.stopping or self.error or self.lock.locked() or not self.live.hass.is_running: return
@@ -217,11 +227,11 @@ class LocalPlans:
             if not due: return
             # Overlapping schedules never queue or start one after another.
             for plan,slot in due[1:]:
-                await self._result(plan,'skipped_overlap',slot)
+                await self._result(plan,'skipped_overlap',slot,scheduled=True)
             plan,slot=due[0]
             try:
                 if self.live.control_lock.locked():
-                    await self._result(plan,'skipped_busy',slot)
+                    await self._result(plan,'skipped_busy',slot,scheduled=True)
                 else:
                     await self._attempt(plan,slot,scheduled=True)
             except HomeAssistantError:

@@ -4,7 +4,7 @@ from __future__ import annotations
 from homeassistant.const import Platform
 
 from .coordinator import MaintenanceCoordinator
-from .const import OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, OPTION_SETTINGS
+from .const import OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, OPTION_SETTINGS, OPTION_PLANS
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
@@ -12,9 +12,10 @@ PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 def platforms(entry):
     result = list(PLATFORMS)
     if entry.options.get(OPTION_LIVE_STATUS, False):
+        result.append(Platform.EVENT)
         if entry.options.get(OPTION_VACUUM_CONTROLS, False):
             result.append(Platform.VACUUM)
-        if any(entry.options.get(k, False) for k in (OPTION_STATION_CONTROLS, OPTION_RESET, OPTION_MAP, OPTION_SETTINGS)):
+        if any(entry.options.get(k, False) for k in (OPTION_STATION_CONTROLS, OPTION_RESET, OPTION_MAP, OPTION_SETTINGS, OPTION_PLANS)):
             result.append(Platform.BUTTON)
         if entry.options.get(OPTION_MAP, False):
             result.append(Platform.IMAGE)
