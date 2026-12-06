@@ -140,6 +140,9 @@ def render(snapshot, active_room=None, trail=()):
     for region in snapshot.get('no_carpet',[]):
         points=[normalized(snapshot,p) for p in region]
         if all(p is not None for p in points): draw.polygon([px(p) for p in points],fill=(72,144,190,35),outline=(72,144,190,180),width=max(1,scale//2))
+    for region in snapshot.get('carpets',[]):
+        pts=[normalized(snapshot,p) for p in region]
+        if all(p is not None for p in pts): draw.polygon([px(p) for p in pts],fill=(103,111,135,50),outline=(100,106,130,160),width=max(1,scale//3))
     # Observed samples only; dots avoid implying a known route between readings.
     for p in trail[-180:]:
         x,y=px(p); r=max(2,scale//2+1); draw.ellipse((x-r,y-r,x+r,y+r),fill=(109,72,194,185))
@@ -169,7 +172,7 @@ def render(snapshot, active_room=None, trail=()):
         xs,ys=zip(*occupied)
         padding=max(18,round(min(W,H)*.045))
         ext=[px(p) for p in [station,robot,*trail[-180:],*centers.values()] if p is not None]+label_bounds
-        for region in [*snapshot.get('regions',[]),*snapshot.get('walls',[]),*snapshot.get('no_carpet',[])]:
+        for region in [*snapshot.get('regions',[]),*snapshot.get('walls',[]),*snapshot.get('no_carpet',[]),*snapshot.get('carpets',[]),*[o['points'] for o in snapshot.get('vision_objects',[])]]:
             ext.extend(px(n) for q in region if (n:=normalized(snapshot,q)) is not None)
         x0=int(max(0,min([min(xs)*scale]+[x for x,y in ext])-padding))
         y0=int(max(0,min([min(ys)*scale]+[y for x,y in ext])-padding))
@@ -186,11 +189,15 @@ def render(snapshot, active_room=None, trail=()):
         if all(p is not None for p in points): region_points.append([remap(p) for p in points])
     vector=build_vector(pixels,w,h,snapshot['rooms'],[x0/scale,y0/scale,(x1-x0)/scale,(y1-y0)/scale],region_points,[remap(p) for p in trail[-180:]])
     if vector:
-        for key in ('walls','no_carpet'):
+        for key in ('walls','no_carpet','carpets'):
             vector[key]=[]
             for shape in snapshot.get(key,[]):
                 pts=[normalized(snapshot,q) for q in shape]
                 if all(q is not None for q in pts): vector[key].append([remap(q) for q in pts])
+        vector['vision_objects']=[]
+        for obj in snapshot.get('vision_objects',[]):
+            pts=[normalized(snapshot,q) for q in obj['points']]
+            if all(q is not None for q in pts): vector['vision_objects'].append({'type_code':obj['type_code'],'points':[remap(q) for q in pts]})
     img=img.crop((x0,y0,x1,y1))
     out=BytesIO(); img.save(out,format='PNG')
     return out.getvalue(), {'room_centers':{k:remap(v) for k,v in centers.items()},'image_width':img.width,'image_height':img.height,

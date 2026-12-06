@@ -170,6 +170,9 @@ class NarwalCloudVacuum(StateVacuumEntity):
         await self.live.async_start_clean(rooms,expected_map_id=ids[0][0])
 
     async def async_send_command(self,command,params=None,**kwargs):
+        if command == 'refresh_saved_maps':
+            if params not in (None, {}): raise ServiceValidationError('No parameters expected.')
+            return await self.live.async_fetch_saved_maps()
         if command in ('save_plan','delete_plan','enable_plan','run_plan'):
             if self.live.plans is None:
                 raise ServiceValidationError('Enable local cleaning plans first.')

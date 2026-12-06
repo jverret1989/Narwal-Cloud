@@ -76,7 +76,9 @@ def decode_map(payload, overrides=None):
             blocked.add(rid)
         elif mode!=0: raise ValueError('Unknown restriction mode')
     from .map_renderer import geometry
-    return {**geometry(m),'map_id':map_id,'rooms':rooms,'blocked':sorted(blocked),'width':first(m,4),
+    from .map_layers import decode_layers,map_name
+    g={**geometry(m),'width':first(m,4),'height':first(m,5)}
+    return {**g,**decode_layers(m,g),'map_name':map_name(m,map_id),'map_id':map_id,'rooms':rooms,'blocked':sorted(blocked),'width':first(m,4),
             'height':first(m,5),'grid':first(m,17,2,b''),'format':first(m,18),'rotation':first(m,25,default=0)}
 
 def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2, passes=1):

@@ -20,6 +20,7 @@ from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, decode_map, 
 from .history_tracker import HistoryTracker
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .map_renderer import render, normalized, ACTIVE_TASKS
+from .map_layers import SAVED_MAP_TOPIC, decode_saved_maps
 from .display_map import DISPLAY_TOPIC, decode_display, project
 from .live_protocol import task_code
 from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, decode_config, encode_setting
@@ -108,6 +109,9 @@ class LiveStatus:
         self.display_trajectory_bytes = 0
         self.display_subscribed = False
         self.map_field_summary = {}
+        self.saved_maps = []
+        self.saved_maps_error = None
+        self.saved_maps_loaded = False
         self.history = HistoryTracker()
         self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
         self.capability_flags = {}
@@ -132,7 +136,7 @@ class LiveStatus:
         if self.settings_enabled:
             self.control_responses.update({GET_CONFIG+'/response', SET_CONFIG+'/response'})
         if self.maps_enabled:
-            self.control_responses.update({MAP_TOPIC+'/response', START_TOPIC+'/response'})
+            self.control_responses.update({MAP_TOPIC+'/response', START_TOPIC+'/response', SAVED_MAP_TOPIC+'/response'})
         if self.resets_enabled:
             self.control_responses.add(RESET_TOPIC+'/response')
         self.control_subscriptions = set()
@@ -414,7 +418,7 @@ class LiveStatus:
             expected_topic, expected_corr, future = self.control_pending
             if topic == expected_topic and corr == expected_corr and not future.done():
                 try:
-                    decoded = (payload if topic == MAP_TOPIC + "/response" else decode_features(payload) if topic == FEATURE_TOPIC + "/response" else decode_config(payload) if topic == GET_CONFIG + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload))
+                    decoded = (payload if topic in (MAP_TOPIC + "/response", SAVED_MAP_TOPIC + "/response") else decode_features(payload) if topic == FEATURE_TOPIC + "/response" else decode_config(payload) if topic == GET_CONFIG + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload))
                     if topic == RESPONSE and decoded.get("result_code") == 1 and decoded.get("base_status"):
                         self._store_base(decoded["base_status"])
                     future.set_result(decoded)
@@ -590,7 +594,7 @@ class LiveStatus:
             if result.rc != mqtt.MQTT_ERR_SUCCESS:
                 raise HomeAssistantError('Narwal request could not be sent.')
             try:
-                decoded = await asyncio.wait_for(future, 30 if topic in (MAP_TOPIC, GET_CONFIG) else 20)
+                decoded = await asyncio.wait_for(future, 30 if topic in (MAP_TOPIC, GET_CONFIG, SAVED_MAP_TOPIC) else 20)
             except asyncio.TimeoutError:
                 decoded = None
             if decoded is None:
@@ -703,7 +707,7 @@ class LiveStatus:
             self.notify()
             raise HomeAssistantError('Narwal map response could not be rendered.') from None
         self.map_trail, self.map_trail_key = trail,key
-        self.map_snapshot = {**{k:snapshot[k] for k in ('map_id','rooms','blocked')}, **metadata}
+        self.map_snapshot = {**{k:snapshot[k] for k in ('map_id','rooms','blocked','map_name')}, **metadata}
         new_key=(key,tuple((metadata.get('vector_map') or {}).get('view_box',[])))
         if self.display_key!=new_key:
             self.display_trail=[]
@@ -719,6 +723,21 @@ class LiveStatus:
         self._save_map()
         self.notify()
         return self.map_snapshot
+
+    async def async_fetch_saved_maps(self):
+        if not self.maps_enabled: raise ServiceValidationError('Map access is not enabled.')
+        async with self.control_lock:
+            self.pending = None
+            try:
+                raw = await self._exchange(SAVED_MAP_TOPIC)
+                self.saved_maps = await self.hass.async_add_executor_job(decode_saved_maps,raw,self.room_overrides)
+                self.saved_maps_loaded = True
+                self.saved_maps_error = None
+            except (HomeAssistantError,ValueError,TypeError,IndexError,OverflowError):
+                self.saved_maps_error = 'Saved map discovery failed; previous list retained.'
+                raise HomeAssistantError(self.saved_maps_error) from None
+            finally:
+                self.notify()
 
     async def async_fetch_map(self):
         if not self.maps_enabled:
@@ -922,4 +941,4 @@ class LiveStatus:
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
                 'status_requests':self.status_requests,'values':self.values(), 'capabilities': self.capability_info(),
                 'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'preferences_enabled':self.preferences_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
-                'last_control_result':self.control_last_result, 'robot_settings':{'enabled':self.settings_enabled,'values':dict(self.settings_values),'fields':list(self.settings_fields),'last_success':self.settings_updated,'last_error':self.settings_error}, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'map_payload_fields':self.map_field_summary, 'display_map_subscription':self.display_subscribed, 'display_map_messages':self.display_count, 'display_trajectory_bytes':self.display_trajectory_bytes, 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}
+                'last_control_result':self.control_last_result, 'robot_settings':{'enabled':self.settings_enabled,'values':dict(self.settings_values),'fields':list(self.settings_fields),'last_success':self.settings_updated,'last_error':self.settings_error}, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'saved_map_count':len(self.saved_maps),'saved_maps_loaded':self.saved_maps_loaded,'map_payload_fields':self.map_field_summary, 'display_map_subscription':self.display_subscribed, 'display_map_messages':self.display_count, 'display_trajectory_bytes':self.display_trajectory_bytes, 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}
