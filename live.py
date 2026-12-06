@@ -25,7 +25,7 @@ from .live_protocol import task_code
 from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, decode_config, encode_setting
 from .const import OPTION_SETTINGS, OPTION_PLANS
 from homeassistant.helpers.storage import Store
-from .control_protocol import COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload
+from .control_protocol import COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload, clean_start_block
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 _LOGGER = logging.getLogger(__name__)
@@ -654,6 +654,25 @@ class LiveStatus:
                     raise HomeAssistantError('Narwal acknowledged the preference but its new value was not verified. Check the app before retrying.')
             self.notify()
 
+    def clean_start_block_reason(self):
+        """Explain the cached status guard; actual starts still request fresh status."""
+        if not self.maps_enabled or not self.controls_enabled:
+            return 'Enable map and vacuum controls first.'
+        if not self.base_is_fresh():
+            return 'Waiting for fresh robot status.'
+        return clean_start_block(self.base)
+
+    async def _fresh_clean_start(self, allow_mop_drying):
+        self.pending = None
+        reply = await self._exchange(REQUEST)
+        base = reply.get('base_status') or {}
+        if reply.get('result_code') != 1 or not base:
+            raise ServiceValidationError('Could not verify fresh robot status. No cleaning started.')
+        reason = clean_start_block(base, allow_mop_drying)
+        if reason:
+            raise ServiceValidationError(reason + ' No cleaning started.')
+        return base
+
     async def _fresh_idle(self):
         self.pending = None
         reply = await self._exchange(REQUEST)
@@ -708,13 +727,13 @@ class LiveStatus:
             self.pending = None
             return await self._fetch_map_locked()
 
-    async def async_start_clean(self, rooms=None, mode='Vacuum and mop', fan=None, humidity=None, passes=1, expected_map_id=None):
+    async def async_start_clean(self, rooms=None, mode='Vacuum and mop', fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True):
         if not self.maps_enabled or not self.controls_enabled:
             raise ServiceValidationError('Enable map and vacuum controls first.')
         async with self.control_lock:
-            await self._fresh_idle()
+            await self._fresh_clean_start(allow_mop_drying)
             snapshot = await self._fetch_map_locked()
-            base = await self._fresh_idle()
+            base = await self._fresh_clean_start(allow_mop_drying)
             if base.get('map_id') != snapshot['map_id'] or (expected_map_id is not None and expected_map_id != snapshot['map_id']):
                 raise ServiceValidationError('Cannot confirm current map ID matches the retrieved map. No cleaning started.')
             fan = base.get('fan_level_code') if fan is None else fan

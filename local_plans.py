@@ -198,12 +198,12 @@ class LocalPlans:
         await self._save({**self.plans,plan['id']:updated})
         return updated
 
-    async def _attempt(self, plan, slot=None):
+    async def _attempt(self, plan, slot=None, *, scheduled=False):
         self._check()
         plan=await self._result(plan,'attempting',slot)
         self._check()
         try:
-            await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],expected_map_id=plan['map_id'])
+            await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],expected_map_id=plan['map_id'],allow_mop_drying=not scheduled)
         except HomeAssistantError:
             await self._result(plan,'failed_or_unconfirmed')
             raise
@@ -223,7 +223,7 @@ class LocalPlans:
                 if self.live.control_lock.locked():
                     await self._result(plan,'skipped_busy',slot)
                 else:
-                    await self._attempt(plan,slot)
+                    await self._attempt(plan,slot,scheduled=True)
             except HomeAssistantError:
                 _LOGGER.info('Local scheduled cleaning failed or was unconfirmed; no retry.')
 

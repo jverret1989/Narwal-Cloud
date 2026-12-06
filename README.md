@@ -1,3 +1,11 @@
+# v0.13.3 — start cleaning during mop drying (bundled card v0.8.3)
+
+Manual starts (selected rooms, native vacuum Start, manual saved plan runs and external HA calls) can now be attempted while the robot is docked and explicitly reports mop drying as its primary or legacy parallel task. The integration sends the existing `clean/start_clean` command once, not a force-stop or an automatic restart-drying command. Whether the robot accepts the command and resumes drying afterwards is firmware-dependent and has not been physically verified. The card indicates that drying may be interrupted and retains the v0.13.2 transient notifications and blocking explanations. Fresh status is required before and after map retrieval; mismatched map IDs, restricted rooms, abnormal water tanks for mopping, washing, dust collection, station-bag drying, paused/unknown/conflicting reported tasks and undocked states still block starts. Newer opaque task-list fields are not decoded. Persistent settings, maintenance resets and station actions retain their original guards. Internally scheduled weekly runs remain idle-only until hardware behavior is confirmed; external automations invoking manual actions use the same new start guard as the card. No entity IDs, plan storage, YAML or configuration options change. Test an attended manual room clean during drying before relying on it.
+
+# v0.13.2 — cleaning readiness and transient messages (bundled card v0.8.2)
+
+The Clean tab explains why starting selected rooms is blocked (fresh status, current map, dock contact or conflicting task). Selected-room preferences remain editable during dock maintenance, but starts still require a fresh idle/docked robot and pass all existing server-side validation. Routine request feedback disappears after 3.5 seconds; errors stay visible until dismissed. No change to existing cleaning commands, schedules or stored plans.
+
 # v0.13.1 — compact Clean tab (bundled card v0.8.1)
 
 Cleaning preferences are hidden until a room is selected, expand on first selection, and can be collapsed to a summary. Clearing selection or changing the map resets the panel. Preferences are hidden while the robot is not idle; existing cleaning commands, plans, options and entity IDs are unchanged. No new YAML or separate card installation is required.

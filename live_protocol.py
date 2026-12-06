@@ -113,6 +113,8 @@ def decode_status(topic, data):
             if wire == 2:
                 pf = fields(raw)
                 t = next((v for w,v in pf.get(1, []) if w == 0), None)
+                if any(w == 0 and v == 1 for w,v in pf.get(2, [])):
+                    out['parallel_task_paused'] = True
                 if t == 14:
                     out['parallel_wash_statuses'].append(next((v for w,v in pf.get(12,[]) if w == 0), None))
                 if t is not None:

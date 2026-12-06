@@ -3,7 +3,7 @@
 Protocol reference: nadavbau/narwal-integration (MIT, Nadav Baumer).
 Flow 2 physical command compatibility has not yet been verified.
 """
-from .live_protocol import fields, unframe, task_code, pb_int
+from .live_protocol import fields, unframe, task_code, pb_int, station_activity, base_values
 
 VACUUM_COMMANDS = {'locate':'common/yell', 'pause':'task/pause', 'resume':'task/resume',
             'stop':'task/force_end', 'dock':'supply/recall'}
@@ -97,4 +97,28 @@ def activity_name(base):
             return 'docked'
         if task == 1 and station == 1:
             return 'idle'
+    return None
+
+
+def clean_start_block(base, allow_mop_drying=True):
+    """Allow only idle or explicitly reported mop drying for a new clean.
+
+    Other commands keep their original idle-only guard. A drying start sends
+    the normal clean command; the robot decides whether to interrupt drying.
+    """
+    task = task_code(base, 1)
+    primary_drying = task == 14 and task_code(base, 12) == 4
+    if task_code(base, 2) == 1 or not (task == 1 or (allow_mop_drying and primary_drying)):
+        activity = station_activity(base) or base_values(base).get('activity') or 'unknown activity'
+        if activity == 'No primary station task':
+            activity = base_values(base).get('activity') or 'unknown activity'
+        return f'Robot is busy ({activity}). Wait until it is idle and docked.'
+    if base.get('station_contact_code') not in (2, 3):
+        return 'The robot must be docked before starting.'
+    parallel = base.get('parallel_tasks', [])
+    washes = base.get('parallel_wash_statuses', [])
+    if (base.get('parallel_task_unknown') or base.get('parallel_task_paused')
+            or any(t not in ((1, 14) if allow_mop_drying else (1,)) for t in parallel)
+            or len(washes) != parallel.count(14) or any(w != 4 for w in washes)):
+        return 'Another or unknown parallel task is reported. Wait for it to finish.'
     return None
