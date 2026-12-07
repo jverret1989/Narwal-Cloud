@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.15.0 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.15.1 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -441,9 +441,18 @@ class NarwalCloudCard extends HTMLElement {
       if(bar.childElementCount)clean.append(bar);if(ma.saved_maps_error)clean.append(this._el('small','stamp',ma.saved_maps_error));
       if(preview)clean.append(this._el('small','stamp','Saved floor preview only — switch the active map in the Narwal app before cleaning.'));
     }
-    const zoneAvailable=mapEnabled&&!preview&&Array.isArray(ma.vector_map?.zone_grid)&&ma.vector_map.zone_grid.length===5&&ma.vector_map.zone_grid.every(Number.isSafeInteger)&&modes.includes('Vacuum and mop')&&flags.multi_zone_clean!==false;
+    const gridReady=Array.isArray(ma.vector_map?.zone_grid)&&ma.vector_map.zone_grid.length===5&&ma.vector_map.zone_grid.every(Number.isSafeInteger)&&ma.vector_map.zone_grid[4]>0;
+    const zoneUnavailableReason=preview?'Switch to the current floor to select a zone.':flags.multi_zone_clean===false?'The robot reports zone cleaning is unsupported.':!gridReady?'Zone map geometry is unavailable. Refresh the current map.':!modes.includes('Vacuum and mop')?'Waiting for supported mop and water-tank telemetry.':null;
+    const zoneAvailable=mapEnabled&&!zoneUnavailableReason;
     if(!zoneAvailable){this._zoneMode=false;this._zone=null;}
-    if(zoneAvailable&&!running){const selector=this._el('div','mapbar');selector.append(this._button('Rooms',this._zoneMode?'link':'action',()=>{this._zoneMode=false;this._zone=null;this._preferencesOpen=false;this._render();}),this._button('Zone (beta)',this._zoneMode?'action':'link',()=>{this._zoneMode=true;this._selected.clear();this._mode='Vacuum and mop';this._preferencesOpen=!!this._zone;this._render();}));clean.append(selector);if(this._zoneMode)clean.append(this._el('small','stamp','Drag a rectangle on the map. Open floor within one room only.'))}
+    if(mapEnabled&&(!running||drying)){
+      const selector=this._el('div','mapbar');
+      selector.append(this._button('Rooms',this._zoneMode?'link':'action',()=>{this._zoneMode=false;this._zone=null;this._preferencesOpen=false;this._render();},running),this._button('Zone (beta)',this._zoneMode?'action':'link',()=>{this._zoneMode=true;this._selected.clear();this._mode='Vacuum and mop';this._preferencesOpen=!!this._zone;this._render();},!zoneAvailable||running));clean.append(selector);
+      if(running)clean.append(this._el('small','stamp','A cleaning job is still active or acknowledged. Zone editing will unlock when it ends.'));
+      else if(zoneUnavailableReason)clean.append(this._el('small','stamp',zoneUnavailableReason));
+      else if(this._zoneMode)clean.append(this._el('small','stamp','Drag a rectangle on the map. Open floor within one room only.'));
+      if(drying&&!running&&zoneAvailable)clean.append(this._el('small','stamp',startBlock||'Mop drying is active. Starting a clean may interrupt drying.'));
+    }
     const map=this._el('div','map');const pic=ma.entity_picture;
     const shown=preview||ma;const vector=preview?this._vector(preview,Object.entries(preview.rooms||{}),new Set(),true):this._available(m)?this._vector(ma,rooms,blocked,running,jobRooms):null;
     if(mapEnabled&&vector){
@@ -486,7 +495,7 @@ class NarwalCloudCard extends HTMLElement {
     if(this._mode!=='Vacuum')prefBody.append(this._segments('Mop humidity',[[1,'Dry'],[2,'Normal'],[3,'Wet']],this._humidity,x=>this._humidity=Number(x)));
     prefBody.append(this._segments('Passes',[[1,'1×'],[2,'2×']],this._passes,x=>this._passes=Number(x)));settings.append(prefBody);const prefVisible=mapEnabled&&!preview&&(this._zoneMode?!!this._zone:!!this._selected.size)&&!running;settings.hidden=!prefVisible;const prefSlot=this._el('div','preferences-slot');prefSlot.append(settings);clean.append(prefSlot);
     const actions=this._el('div','primary');const id=this._config.entity;
-    if(!running&&zoneAvailable&&this._zoneMode&&this._zone)actions.append(this._button('Start zone (beta)','start',()=>this._call('vacuum','send_command',id,{command:'clean_zone',params:{zone:[...this._zone],grid:[...ma.vector_map.zone_grid],map_id:Number(ma.map_id),mode:'Vacuum and mop',fan:this._fan,humidity:this._humidity,passes:this._passes,experimental_confirmed:true}},'Experimental zone start: supervise the robot during this first test. Start the selected rectangle?'),!!startBlock));
+    if(!running&&zoneAvailable&&this._zoneMode&&this._zone)actions.append(this._button('Start zone (beta)','start',()=>this._call('vacuum','send_command',id,{command:'clean_zone',params:{zone:[...this._zone],grid:[...ma.vector_map.zone_grid],map_id:Number(ma.map_id),mode:'Vacuum and mop',fan:this._fan,humidity:this._humidity,passes:this._passes,experimental_confirmed:true}},`Experimental zone start: supervise the robot during this first test. Start the selected rectangle?${drying?' This may interrupt mop drying.':''}`),!!startBlock));
     if(!running&&!this._zoneMode&&mapEnabled&&!preview&&this._selected.size)actions.append(this._button('Start selected rooms','start',()=>{const chosen=[...this._selected].map(Number);this._call('vacuum','send_command',id,{command:'clean_rooms',params:{rooms:chosen,map_id:Number(ma.map_id),mode:this._mode,fan:this._fan,humidity:this._humidity,passes:this._passes}},`Start ${this._mode.toLowerCase()} in ${chosen.length} selected room(s)?${drying?" This may interrupt mop drying.":""}`);},!!startBlock||!this._selected.size));
     if(!running)actions.append(this._iconButton('mdi:home-import-outline','Dock',()=>this._call('vacuum','return_to_base',id),!available||!['cleaning','paused','returning','idle'].includes(state)||state==='docked'));if(actions.childElementCount)clean.append(actions);if(mapEnabled&&!preview&&(this._zoneMode?!!this._zone:!!this._selected.size)&&!running){if(startBlock)clean.append(this._el('div','selection-hint',startBlock));else if(drying)clean.append(this._el('div','selection-hint','Mop drying is active. Starting a clean may interrupt drying.'));}
     const secondary=this._el('div','secondary');

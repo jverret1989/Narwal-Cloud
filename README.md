@@ -1,3 +1,10 @@
+## v0.20.1 — Zone visibility during mop drying (card v0.15.1)
+
+- Show the zone selector when map controls are enabled and no cleaning job is active, including normal mop drying. When required map geometry, model evidence or current floor is unavailable, show a disabled selector with an explanation instead of hiding it. Keep active/acknowledged jobs locked, including if drying is reported concurrently.
+- Explicitly warn before starting a zone during mop drying. The existing fresh robot-status, normal tank, map revision and experimental rectangle validation remain unchanged. No forced stop or automatic retry.
+- Correct the frontend cache-busting version (v0.20.0 inadvertently retained v0.19.0 in const.py). Restart HA and hard refresh.
+- Browser simulation covers permitted drying, busy drying, missing map geometry, unsupported zone capability and active-job locking. Live drying behavior still needs verification.
+
 ## v0.20.0 — Experimental rectangular zone cleaning (card v0.15.0)
 
 Flow 2 cloud readback confirms rectangular zone type 2, four selection corners and a separate grid-cell perimeter. A captured unobstructed rectangle was reproduced exactly (102 perimeter points). The Clean card can switch to Zone (beta), drag one rectangle, redraw it or clear it, and request a supervised native vacuum-and-mop zone clean. The start request is experimental: live start acceptance and firmware behavior are not yet verified. The mode is intentionally limited to vacuum-and-mop; auxiliary parameters reproduce the captured task; suction, humidity and passes use the established parameter fields.
