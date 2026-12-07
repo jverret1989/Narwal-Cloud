@@ -2,7 +2,7 @@
 from homeassistant.components.vacuum import StateVacuumEntity, VacuumActivity, VacuumEntityFeature
 from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN
-from .control_protocol import activity_name, PREFERENCE_OPTIONS
+from .control_protocol import activity_name, PREFERENCE_OPTIONS, command_allowed
 from homeassistant.exceptions import ServiceValidationError
 try:
     from homeassistant.components.vacuum import Segment
@@ -120,6 +120,8 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'preferences_enabled':self.live.preferences_enabled,
                 'settings_enabled':self.live.settings_enabled, 'settings_entities':self._settings_entities(),
                 'card_buttons':self._card_buttons(),
+                'active_job':self.live.active_job_info(), 'current_job_room':self.live.current_job_room(),
+                'can_stop_cleaning':self.live.base_is_fresh() and self.live.supports_command('stop') and command_allowed('stop',self.live.base)[0],
                 'local_plans_enabled':self.live.plans is not None,
                 'local_plans':self.live.plans.attributes() if self.live.plans else [],
                 'local_plans_error':self.live.plans.error if self.live.plans else None,

@@ -5,6 +5,13 @@ Flow 2 physical command compatibility has not yet been verified.
 """
 from .live_protocol import fields, unframe, task_code, pb_int, station_activity, base_values
 
+from homeassistant.exceptions import ServiceValidationError
+
+
+class CleanStartDeferred(ServiceValidationError):
+    """Fresh preflight blocked a start; no physical start request was sent."""
+
+
 VACUUM_COMMANDS = {'locate':'common/yell', 'pause':'task/pause', 'resume':'task/resume',
             'stop':'task/force_end', 'dock':'supply/recall'}
 STATION_COMMANDS = {'wash_mop':'supply/wash_mop', 'dry_mop':'supply/dry_mop',

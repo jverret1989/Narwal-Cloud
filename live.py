@@ -29,7 +29,7 @@ from .live_protocol import task_code
 from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, decode_config, encode_setting
 from .const import OPTION_SETTINGS, OPTION_PLANS
 from homeassistant.helpers.storage import Store
-from .control_protocol import CLEANING, COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload, clean_start_block
+from .control_protocol import CLEANING, COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload, clean_start_block, CleanStartDeferred
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 _LOGGER = logging.getLogger(__name__)
@@ -196,6 +196,9 @@ class LiveStatus:
         self.control_lock = asyncio.Lock()
         self.control_pending = None
         self.control_last_result = None
+        self._active_job = None
+        self._active_job_at = 0.0
+        self._active_job_seen = False
 
     async def async_load_history(self):
         if self.history_store:
@@ -448,6 +451,7 @@ class LiveStatus:
         if client is not self.client or self.stop_event.is_set():
             return
         self.connected = success
+        self._active_job = None  # Task identity cannot be confirmed across a reconnect.
         self.connected_at = None
         self.pending = None
         self.ready = False
@@ -589,6 +593,7 @@ class LiveStatus:
             self.display_trail = []
             self.display_at = 0.0
             self.display_stamp = None
+        self._observe_active_job(data)
         self.base, self.base_at = data, time.monotonic()
         self.base_confirmed = True
         self.consecutive_status_failures = 0
@@ -798,12 +803,49 @@ class LiveStatus:
                     raise HomeAssistantError('Narwal acknowledged the preference but its new value was not verified. Check the app before retrying.')
             self.notify()
 
+    def _observe_active_job(self, base):
+        job = self._active_job
+        if not job:
+            return
+        task = task_code(base,1)
+        if base.get('map_id') != job['map_id']:
+            self._active_job = None
+        elif not self._active_job_seen and time.monotonic()-self._active_job_at>90:
+            self._active_job = None
+        elif task in CLEANING:
+            self._active_job_seen = True
+        elif self._active_job_seen and task not in (8,10):
+            # Cannot correlate a later task without a robot-reported task ID.
+            self._active_job = None
+
+    def current_job_room(self):
+        if (not self.base_is_fresh() or task_code(self.base,1) not in CLEANING
+                or not self.map_snapshot or self.base.get('map_id')!=self.map_snapshot['map_id']):
+            return None
+        overlay=self.display_overlay()
+        room=(overlay or {}).get('room')
+        if room is None and self.work_at and time.monotonic()-self.work_at<=WORK_MAX_AGE:
+            room=self.working.get('cleaning_zone_id')
+        return room if room in self.map_snapshot['rooms'] else None
+
+    def active_job_info(self):
+        job = self._active_job
+        if not job or not self.base_is_fresh() or self.base.get('map_id')!=job['map_id']:
+            return None
+        if self._active_job_seen and task_code(self.base,1) in CLEANING | {8,10}:
+            return {**job,'state':'observed'}
+        if not self._active_job_seen and time.monotonic()-self._active_job_at<=90:
+            return {**job,'state':'acknowledged'}
+        return None
+
     def clean_start_block_reason(self):
         """Explain the cached status guard; actual starts still request fresh status."""
         if not self.maps_enabled or not self.controls_enabled:
             return 'Enable map and vacuum controls first.'
         if not self.base_is_fresh():
             return 'Waiting for fresh robot status.'
+        if self.active_job_info():
+            return 'A cleaning start is already acknowledged or active.'
         return clean_start_block(self.base)
 
     async def _fresh_clean_start(self, allow_mop_drying):
@@ -814,7 +856,7 @@ class LiveStatus:
             raise ServiceValidationError('Could not verify fresh robot status. No cleaning started.')
         reason = clean_start_block(base, allow_mop_drying)
         if reason:
-            raise ServiceValidationError(reason + ' No cleaning started.')
+            raise CleanStartDeferred(reason + ' No cleaning started.')
         return base
 
     async def _fresh_idle(self):
@@ -908,6 +950,8 @@ class LiveStatus:
         if not self.maps_enabled or not self.controls_enabled:
             raise ServiceValidationError('Enable map and vacuum controls first.')
         async with self.control_lock:
+            if self.active_job_info():
+                raise CleanStartDeferred('A cleaning start is already acknowledged or active. No cleaning started.')
             await self._fresh_clean_start(allow_mop_drying)
             snapshot = await self._fetch_map_locked()
             base = await self._fresh_clean_start(allow_mop_drying)
@@ -926,6 +970,7 @@ class LiveStatus:
                 payload = start_payload(snapshot, rooms, mode, fan, humidity, passes)
             except (ValueError, TypeError, KeyError) as err:
                 raise ServiceValidationError('Invalid or restricted rooms or cleaning preferences. No action sent.') from None
+            requested_rooms = sorted(set(snapshot['rooms'])-set(snapshot['blocked'])) if rooms is None else list(rooms)
             self.control_last_result = {'command':'start_clean','outcome':'pending'}
             try:
                 reply = await self._exchange(START_TOPIC,payload)
@@ -937,6 +982,10 @@ class LiveStatus:
             self.notify()
             if reply.get('result_code') != 1:
                 raise HomeAssistantError(f"Narwal rejected start (result {reply.get('result_code')}).")
+            self._active_job = {'map_id':snapshot['map_id'],'rooms':requested_rooms,'mode':mode,'source':'integration_start'}
+            self._active_job_at = time.monotonic()
+            self._active_job_seen = task_code(self.base,1) in CLEANING and self.base.get('map_id')==snapshot['map_id']
+            self.notify()
             # No automatic retry or optimistic task state.
 
     @single_flight(action_key)
@@ -1028,6 +1077,7 @@ class LiveStatus:
                 client = await self.hass.async_add_executor_job(self._make_client, self.cloud.user_uuid, self.cloud.token)
                 self.client = client
                 self.connected = self.ready = False
+                self._active_job = None
                 self.pending = None
                 # Keep bounded base cache across transient reconnects.
                 self.working, self.work_at = {}, 0.0
@@ -1073,6 +1123,7 @@ class LiveStatus:
             finally:
                 self.client = None
                 self.connected = self.ready = False
+                self._active_job = None
                 self.pending = None
                 self.connection_state = 'Disconnected'
                 self.connected_at = None

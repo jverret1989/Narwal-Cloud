@@ -1,6 +1,6 @@
 """Locally stored cleaning shortcuts and opt-in weekly schedules.
 
-Uses HA local time; no Narwal schedule API, catch-up, or start retries.
+Uses HA local time; bounded opt-in catch-up and pre-send busy retries only.
 """
 from __future__ import annotations
 import asyncio
@@ -10,23 +10,29 @@ from pathlib import Path
 import re
 import uuid
 from contextlib import suppress
-from datetime import datetime
+from datetime import datetime, timedelta
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .advanced_protocol import MODES
+from .control_protocol import CleanStartDeferred, clean_start_block
 
 _LOGGER = logging.getLogger(__name__)
 MAX_PLANS = 20
 FIELDS = {'name','map_id','rooms','mode','fan','humidity','passes','days','time','enabled'}
+POLICY_DEFAULTS = {'allow_mop_drying':False, 'busy_retry_minutes':0, 'missed_recovery_minutes':0}
+RESULTS = {'attempting','acknowledged','failed_or_unconfirmed','skipped_overlap','skipped_busy','waiting_busy','expired_busy','waiting_connection','expired_connection','cancelled_pending'}
 ID_RE = re.compile(r'[0-9a-f]{32}\Z')
 TIME_RE = re.compile(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]\Z')
 
 
 def validate_plan(data):
-    if not isinstance(data, dict) or set(data) != FIELDS:
+    if not isinstance(data, dict) or not FIELDS <= set(data) or set(data)-FIELDS-set(POLICY_DEFAULTS):
         raise ValueError('Unexpected or missing plan fields')
+    data={**POLICY_DEFAULTS,**data}
+    if type(data['allow_mop_drying']) is not bool or any(type(data[k]) is not int or data[k] not in (0,15,30,60) for k in ('busy_retry_minutes','missed_recovery_minutes')):
+        raise ValueError('Invalid schedule recovery policy')
     name = data['name']
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60 or any(ord(c)<32 for c in name):
         raise ValueError('Enter a name (1–60 characters)')
@@ -49,11 +55,35 @@ def validate_plan(data):
     return {**data,'name':name.strip(),'rooms':list(rooms),'days':sorted(days)}
 
 
-def due_slot(plan, now):
-    """One slot per local calendar day/time; repeated DST hour cannot run twice."""
-    if plan['enabled'] and now.weekday() in plan['days'] and now.strftime('%H:%M') == plan['time']:
-        slot = now.strftime('%Y-%m-%dT%H:%M')
-        if plan.get('last_slot') != slot:
+def slot_time(slot, now):
+    """Local wall clock slot; reject nonexistent DST times; use first fold."""
+    dt=datetime.strptime(slot,'%Y-%m-%dT%H:%M').replace(tzinfo=now.tzinfo,fold=0)
+    if datetime.fromtimestamp(dt.timestamp(),now.tzinfo).strftime('%Y-%m-%dT%H:%M') != slot:
+        return None
+    return dt
+
+
+def slot_age(slot, now):
+    dt=slot_time(slot,now)
+    return now.timestamp()-dt.timestamp() if dt is not None else float('inf')
+
+
+def due_slot(plan, now, *, catchup=False):
+    """One occurrence per local wall-clock minute, including repeated DST hours."""
+    if not plan['enabled'] or not plan['time']:
+        return None
+    window=plan.get('missed_recovery_minutes',0)*60 if catchup else 0
+    for day in (now.date(),now.date()-timedelta(days=1)):
+        if day.weekday() not in plan['days']: continue
+        slot=f"{day.isoformat()}T{plan['time']}"
+        if plan.get('last_slot') and slot<=plan['last_slot']: continue
+        dt=slot_time(slot,now)
+        if dt is None: continue
+        since=plan.get('schedule_since')
+        if since and dt.timestamp()<datetime.fromisoformat(since).timestamp(): continue
+        age=slot_age(slot,now)
+        # Exact minute is eligible even on a second DST fold if no attempt was made.
+        if now.strftime('%Y-%m-%dT%H:%M')==slot or 0<=age<max(60,window):
             return slot
     return None
 
@@ -84,16 +114,22 @@ class LocalPlans:
                 pid=row['id']
                 if not isinstance(pid,str) or not ID_RE.fullmatch(pid) or pid in loaded:
                     raise ValueError('Invalid plan ID')
-                plan=validate_plan({k:row[k] for k in FIELDS})
+                plan=validate_plan({k:row[k] for k in FIELDS | set(POLICY_DEFAULTS) if k in row})
                 last_slot=row.get('last_slot')
                 if last_slot is not None:
                     if not isinstance(last_slot,str) or len(last_slot)!=16:
                         raise ValueError('Invalid slot')
                     datetime.strptime(last_slot,'%Y-%m-%dT%H:%M')
                 result=row.get('last_result')
-                if result is not None and (not isinstance(result,dict) or not isinstance(result.get('at'),str) or result.get('status') not in ('attempting','acknowledged','failed_or_unconfirmed','skipped_overlap','skipped_busy')):
+                if result is not None and (not isinstance(result,dict) or not isinstance(result.get('at'),str) or result.get('status') not in RESULTS):
                     raise ValueError('Invalid result')
-                loaded[pid]={**plan,'id':pid,'last_slot':last_slot,'last_result':result}
+                pending=row.get('pending_slot')
+                if pending is not None and (pending != last_slot or not result or result['status'] not in ('waiting_busy','waiting_connection')):
+                    raise ValueError('Invalid pending occurrence')
+                since=row.get('schedule_since')
+                if since is not None and (not isinstance(since,str) or datetime.fromisoformat(since).tzinfo is None):
+                    raise ValueError('Invalid schedule activation time')
+                loaded[pid]={**plan,'id':pid,'last_slot':last_slot,'last_result':result,'pending_slot':pending,'schedule_since':since}
             self.plans=loaded
             self.storage_confirmed = True
         except (KeyError,TypeError,ValueError,OSError,HomeAssistantError):
@@ -182,6 +218,11 @@ class LocalPlans:
                     raise ServiceValidationError(str(err)) from err
                 pid=params.get('id')
                 old=self._plan(pid) if pid is not None else None
+                if 'allow_mop_drying' not in params['plan']:
+                    plan['allow_mop_drying']=old.get('allow_mop_drying',False) if old else True
+                if old is not None:
+                    for k in ('busy_retry_minutes','missed_recovery_minutes'):
+                        if k not in params['plan']: plan[k]=old.get(k,0)
                 if old is None and len(self.plans)>=MAX_PLANS:
                     raise ServiceValidationError(f'Maximum {MAX_PLANS} cleaning plans.')
                 # Only save new/changed room selections against a current retrieved map.
@@ -194,7 +235,7 @@ class LocalPlans:
                 current=dt_util.now().strftime('%Y-%m-%dT%H:%M')
                 previous=old.get('last_slot') if old else None
                 slot=current if due_slot(plan,dt_util.now()) else previous
-                record={**plan,'id':pid,'last_slot':slot,'last_result':old.get('last_result') if old else None}
+                record={**plan,'id':pid,'last_slot':slot,'last_result':({'at':dt_util.now().isoformat(),'status':'cancelled_pending'} if old and old.get('pending_slot') else old.get('last_result') if old else None),'pending_slot':None,'schedule_since':dt_util.now().isoformat()}
                 await self._save({**self.plans,pid:record})
             elif command=='delete_plan':
                 if set(params)!={'id'}: raise ServiceValidationError('Invalid delete parameters.')
@@ -205,21 +246,22 @@ class LocalPlans:
                     raise ServiceValidationError('Invalid enable parameters.')
                 old=self._plan(params['id'])
                 if old['time'] is None: raise ServiceValidationError('This is a manual shortcut.')
-                new={**old,'enabled':params['enabled']}
+                new={**old,'enabled':params['enabled'],'pending_slot':None,'schedule_since':dt_util.now().isoformat()}
+                if old.get('pending_slot'): new['last_result']={'at':dt_util.now().isoformat(),'status':'cancelled_pending'}
                 if due_slot(new,dt_util.now()): new['last_slot']=dt_util.now().strftime('%Y-%m-%dT%H:%M')
                 await self._save({**self.plans,old['id']:new})
             elif command=='run_plan':
                 if set(params)!={'id'}: raise ServiceValidationError('Invalid run parameters.')
                 plan=self._plan(params['id'])
                 # A manual run in the scheduled minute consumes that occurrence too.
-                slot=due_slot(plan,dt_util.now())
+                slot=plan.get('pending_slot') or due_slot(plan,dt_util.now(),catchup=True)
                 await self._attempt(plan,slot)
             else:
                 raise ServiceValidationError('Unknown plan command.')
 
-    async def _result(self, plan, status, slot=None, *, scheduled=False):
+    async def _result(self, plan, status, slot=None, *, scheduled=False, pending=False):
         now=dt_util.now()
-        updated={**plan,'last_result':{'at':now.isoformat(),'status':status}}
+        updated={**plan,'last_result':{'at':now.isoformat(),'status':status},'pending_slot':slot if pending else None}
         if slot is not None: updated['last_slot']=slot
         await self._save({**self.plans,plan['id']:updated})
         self.live.automation_events.emit('plan_result', plan_id=plan['id'], plan_name=plan['name'], status=status, scheduled=scheduled, at=now.isoformat())
@@ -230,32 +272,67 @@ class LocalPlans:
         plan=await self._result(plan,'attempting',slot,scheduled=scheduled)
         self._check()
         try:
-            await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],expected_map_id=plan['map_id'],allow_mop_drying=not scheduled)
+            await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],expected_map_id=plan['map_id'],allow_mop_drying=not scheduled or plan.get('allow_mop_drying',False))
+        except CleanStartDeferred:
+            if scheduled and slot and self._can_wait(plan,slot,dt_util.now(),'busy'):
+                await self._result(plan,'waiting_busy',slot,scheduled=True,pending=True)
+                return
+            await self._result(plan,'skipped_busy' if scheduled else 'failed_or_unconfirmed',scheduled=scheduled)
+            raise
         except HomeAssistantError:
             await self._result(plan,'failed_or_unconfirmed',scheduled=scheduled)
             raise
         await self._result(plan,'acknowledged',scheduled=scheduled)
 
+    @staticmethod
+    def _can_wait(plan, slot, now, kind):
+        minutes=plan.get('busy_retry_minutes' if kind=='busy' else 'missed_recovery_minutes',0)
+        return minutes>0 and 0<=slot_age(slot,now)<minutes*60
+
+    async def _defer(self, plan, slot, now, kind):
+        waiting='waiting_'+kind
+        if self._can_wait(plan,slot,now,kind):
+            if plan.get('pending_slot')!=slot or (plan.get('last_result') or {}).get('status')!=waiting:
+                await self._result(plan,waiting,slot,scheduled=True,pending=True)
+        else:
+            await self._result(plan,'expired_'+kind if plan.get('pending_slot') else ('skipped_busy' if kind=='busy' else 'expired_connection'),slot,scheduled=True)
+
     async def tick(self, now):
         if self.stopping or self.error or self.lock.locked() or not self.live.hass.is_running: return
         async with self.lock:
             if self.stopping or self.error: return
-            due=[(p,slot) for p in self.plans.values() if (slot:=due_slot(p,now))]
+            due=[]
+            for p in list(self.plans.values()):
+                pending=p.get('pending_slot')
+                if pending:
+                    kind='connection' if (p.get('last_result') or {}).get('status')=='waiting_connection' else 'busy'
+                    if not p['enabled'] or not self._can_wait(p,pending,now,kind):
+                        await self._result(p,'expired_'+kind,pending,scheduled=True)
+                    else:
+                        due.append((p,pending))
+                        continue
+                if slot:=due_slot(self.plans[p['id']],now,catchup=True):
+                    due.append((self.plans[p['id']],slot))
             if not due: return
-            # Overlapping schedules never queue or start one after another.
+            # At most one pending scheduled occurrence; no queue of overlapping jobs.
+            due.sort(key=lambda pair:pair[1])
             for plan,slot in due[1:]:
                 await self._result(plan,'skipped_overlap',slot,scheduled=True)
             plan,slot=due[0]
             try:
-                if self.live.control_lock.locked():
-                    await self._result(plan,'skipped_busy',slot,scheduled=True)
+                if not self.live.ready or not self.live.base_is_fresh():
+                    # A previously deferred busy occurrence retains its original deadline.
+                    kind='busy' if plan.get('pending_slot') and (plan.get('last_result') or {}).get('status')=='waiting_busy' else 'connection'
+                    await self._defer(plan,slot,now,kind)
+                elif self.live.control_lock.locked() or self.live.active_job_info() or clean_start_block(self.live.base,plan.get('allow_mop_drying',False)):
+                    await self._defer(plan,slot,now,'busy')
                 else:
                     await self._attempt(plan,slot,scheduled=True)
             except HomeAssistantError:
-                _LOGGER.info('Local scheduled cleaning failed or was unconfirmed; no retry.')
+                _LOGGER.info('Local scheduled cleaning failed or was unconfirmed; no physical command retry.')
 
     async def _loop(self):
-        # Delay initial tick, then check only the current local minute. No catch-up.
+        # Delay initial tick; bounded opt-in recovery is evaluated against local time.
         while not self.stopping and not self.error:
             await asyncio.sleep(10)
             try:
