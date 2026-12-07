@@ -17,7 +17,7 @@ from paho.mqtt.properties import Properties
 
 from .live_protocol import TOPICS, auth_frame, base_values, decode_response, decode_status, drying_values, cleaning_values, pb_int, pb_string
 from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, DOMAIN, OPTION_MAP_AUTO, OPTION_MAP_CACHE
-from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, decode_map, render_png, start_payload, reset_payload, reset_item
+from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, CURRENT_TASK_TOPIC, decode_current_task, decode_map, render_png, start_payload, reset_payload, reset_item
 from .history_tracker import HistoryTracker
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
@@ -191,7 +191,7 @@ class LiveStatus:
         if self.settings_enabled:
             self.control_responses.update({GET_CONFIG+'/response', SET_CONFIG+'/response'})
         if self.maps_enabled:
-            self.control_responses.update({MAP_TOPIC+'/response', START_TOPIC+'/response', SAVED_MAP_TOPIC+'/response'})
+            self.control_responses.update({MAP_TOPIC+'/response', START_TOPIC+'/response', SAVED_MAP_TOPIC+'/response', CURRENT_TASK_TOPIC+'/response'})
         if self.resets_enabled:
             self.control_responses.add(RESET_TOPIC+'/response')
         self.control_subscriptions = set()
@@ -201,6 +201,10 @@ class LiveStatus:
         self._active_job = None
         self._active_job_at = 0.0
         self._active_job_seen = False
+        self.current_task_reader = None
+        self._robot_job = None
+        self._job_epoch = 0
+        self._job_context = None
 
     async def async_load_history(self):
         if self.history_store:
@@ -405,6 +409,8 @@ class LiveStatus:
             self.settings_task = self.entry.async_create_background_task(self.hass,self._poll_settings(),'narwal config discovery')
         if self.plans:
             self.plans.start()
+        if self.maps_enabled and self.controls_enabled:
+            self.current_task_reader = self.entry.async_create_background_task(self.hass, self._poll_current_task(), 'narwal current cleaning task')
         if self.map_auto:
             self.map_task = self.entry.async_create_background_task(self.hass, self._auto_map(), 'narwal map refresh')
 
@@ -422,6 +428,10 @@ class LiveStatus:
             self.capability_task.cancel()
             with suppress(asyncio.CancelledError):
                 await self.capability_task
+        if self.current_task_reader:
+            self.current_task_reader.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.current_task_reader
         if self.map_task:
             self.map_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -460,6 +470,7 @@ class LiveStatus:
             return
         self.connected = success
         self._active_job = None  # Task identity cannot be confirmed across a reconnect.
+        self._clear_robot_job()
         self.connected_at = None
         self.pending = None
         self.ready = False
@@ -515,7 +526,7 @@ class LiveStatus:
             expected_topic, expected_corr, future = self.control_pending
             if topic == expected_topic and corr == expected_corr and not future.done():
                 try:
-                    decoded = (payload if topic in (MAP_TOPIC + "/response", SAVED_MAP_TOPIC + "/response") else decode_features(payload) if topic == FEATURE_TOPIC + "/response" else decode_config(payload) if topic == GET_CONFIG + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload))
+                    decoded = (payload if topic in (MAP_TOPIC + "/response", SAVED_MAP_TOPIC + "/response", CURRENT_TASK_TOPIC + "/response") else decode_features(payload) if topic == FEATURE_TOPIC + "/response" else decode_config(payload) if topic == GET_CONFIG + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload))
                     if topic == RESPONSE and decoded.get("result_code") == 1 and decoded.get("base_status"):
                         self._store_base(decoded["base_status"])
                     future.set_result(decoded)
@@ -744,7 +755,7 @@ class LiveStatus:
             if result.rc != mqtt.MQTT_ERR_SUCCESS:
                 raise HomeAssistantError('Narwal request could not be sent.')
             try:
-                decoded = await asyncio.wait_for(future, 30 if topic in (MAP_TOPIC, GET_CONFIG, SAVED_MAP_TOPIC) else 20)
+                decoded = await asyncio.wait_for(future, 5 if topic == CURRENT_TASK_TOPIC else 30 if topic in (MAP_TOPIC, GET_CONFIG, SAVED_MAP_TOPIC) else 20)
             except asyncio.TimeoutError:
                 decoded = None
             if decoded is None:
@@ -811,7 +822,19 @@ class LiveStatus:
                     raise HomeAssistantError('Narwal acknowledged the preference but its new value was not verified. Check the app before retrying.')
             self.notify()
 
+    def _clear_robot_job(self):
+        self._job_epoch += 1
+        self._job_context = None
+        self._robot_job = None
+
     def _observe_active_job(self, base):
+        task = task_code(base, 1)
+        # Pause/resume does not change task identity. Never reuse a readback
+        # across an idle boundary, map change, or MQTT reconnect.
+        context = (base.get('map_id'), task) if task in CLEANING and base.get('map_id') else None
+        if context != self._job_context:
+            self._clear_robot_job()
+            self._job_context = context
         job = self._active_job
         if not job:
             return
@@ -826,6 +849,39 @@ class LiveStatus:
             # Cannot correlate a later task without a robot-reported task ID.
             self._active_job = None
 
+    async def _poll_current_task(self):
+        """Bounded, correlated read-only query, never a cleaning command."""
+        next_attempt = 0.0
+        last_epoch = -1
+        while not self.stop_event.is_set():
+            now = time.monotonic()
+            if (self.base_is_fresh() and now-self.base_at<=30 and self._job_context is not None
+                    and CURRENT_TASK_TOPIC+'/response' in self.control_subscriptions
+                    and not self.control_lock.locked() and self.control_pending is None
+                    and self.pending is None and (last_epoch != self._job_epoch or now >= next_attempt)):
+                epoch, context = self._job_epoch, self._job_context
+                last_epoch = epoch
+                next_attempt = now + 120
+                try:
+                    async with self.control_lock:
+                        raw = await self._exchange(CURRENT_TASK_TOPIC)
+                    job = decode_current_task(raw)
+                    if (epoch == self._job_epoch and context == self._job_context and self.base_is_fresh()):
+                        snapshot = self.map_snapshot
+                        if (job and snapshot and job['map_id'] == context[0] == snapshot['map_id']
+                                and all(r in snapshot['rooms'] for r in job['rooms'])):
+                            self._robot_job = job
+                            next_attempt = now + 30
+                        else:
+                            self._robot_job = None
+                        self.notify()
+                except (HomeAssistantError, ValueError, TypeError, OverflowError, IndexError):
+                    if epoch == self._job_epoch:
+                        self._robot_job = None
+                        self.notify()
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self.stop_event.wait(), 5)
+
     def current_job_room(self):
         if (not self.base_is_fresh() or task_code(self.base,1) not in CLEANING
                 or not self.map_snapshot or self.base.get('map_id')!=self.map_snapshot['map_id']):
@@ -837,6 +893,10 @@ class LiveStatus:
         return room if room in self.map_snapshot['rooms'] else None
 
     def active_job_info(self):
+        robot_job = self._robot_job
+        if (robot_job and self.base_is_fresh() and task_code(self.base,1) in CLEANING
+                and self.base.get('map_id') == robot_job['map_id']):
+            return {**robot_job, 'state': 'observed'}
         job = self._active_job
         if not job or not self.base_is_fresh() or self.base.get('map_id')!=job['map_id']:
             return None
@@ -1086,6 +1146,7 @@ class LiveStatus:
                 self.client = client
                 self.connected = self.ready = False
                 self._active_job = None
+                self._clear_robot_job()
                 self.pending = None
                 # Keep bounded base cache across transient reconnects.
                 self.working, self.work_at = {}, 0.0
@@ -1132,6 +1193,7 @@ class LiveStatus:
                 self.client = None
                 self.connected = self.ready = False
                 self._active_job = None
+                self._clear_robot_job()
                 self.pending = None
                 self.connection_state = 'Disconnected'
                 self.connected_at = None
@@ -1184,4 +1246,4 @@ class LiveStatus:
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
                 'status_requests':self.status_requests,'health':self.connection_health(),'values':self.values(), 'capabilities': self.capability_info(),
                 'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'preferences_enabled':self.preferences_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
-                'last_control_result':self.control_last_result, 'robot_settings':{'enabled':self.settings_enabled,'values':dict(self.settings_values),'fields':list(self.settings_fields),'last_success':self.settings_updated,'last_error':self.settings_error}, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'saved_map_count':len(self.saved_maps),'saved_maps_loaded':self.saved_maps_loaded,'map_payload_fields':self.map_field_summary, 'last_map_format':self.last_map_format, 'display_map_subscription':self.display_subscribed, 'display_map_messages':self.display_count, 'display_trajectory_bytes':self.display_trajectory_bytes, 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}
+                'current_task_readback': {'subscribed': CURRENT_TASK_TOPIC+'/response' in self.control_subscriptions, 'room_count': len(self._robot_job['rooms']) if self._robot_job else 0, 'assignment_source': (self.active_job_info() or {}).get('source')}, 'last_control_result':self.control_last_result, 'robot_settings':{'enabled':self.settings_enabled,'values':dict(self.settings_values),'fields':list(self.settings_fields),'last_success':self.settings_updated,'last_error':self.settings_error}, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'saved_map_count':len(self.saved_maps),'saved_maps_loaded':self.saved_maps_loaded,'map_payload_fields':self.map_field_summary, 'last_map_format':self.last_map_format, 'display_map_subscription':self.display_subscribed, 'display_map_messages':self.display_count, 'display_trajectory_bytes':self.display_trajectory_bytes, 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}

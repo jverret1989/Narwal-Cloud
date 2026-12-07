@@ -121,6 +121,8 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'settings_enabled':self.live.settings_enabled, 'settings_entities':self._settings_entities(),
                 'card_buttons':self._card_buttons(),
                 'active_job':self.live.active_job_info(), 'current_job_room':self.live.current_job_room(),
+                'can_pause_cleaning':self.live.base_is_fresh() and self.live.supports_command('pause') and command_allowed('pause',self.live.base)[0],
+                'can_resume_cleaning':self.live.base_is_fresh() and self.live.supports_command('resume') and command_allowed('resume',self.live.base)[0],
                 'can_stop_cleaning':self.live.base_is_fresh() and self.live.supports_command('stop') and command_allowed('stop',self.live.base)[0],
                 'local_plans_enabled':self.live.plans is not None,
                 'local_plans':self.live.plans.attributes() if self.live.plans else [],
@@ -173,6 +175,9 @@ class NarwalCloudVacuum(StateVacuumEntity):
         await self.live.async_start_clean(rooms,expected_map_id=ids[0][0])
 
     async def async_send_command(self,command,params=None,**kwargs):
+        if command == 'resume_cleaning':
+            if params not in (None, {}): raise ServiceValidationError('No parameters expected.')
+            return await self.live.async_control('resume')
         if command == 'refresh_saved_maps':
             if params not in (None, {}): raise ServiceValidationError('No parameters expected.')
             return await self.live.async_fetch_saved_maps()

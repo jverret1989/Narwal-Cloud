@@ -1,3 +1,9 @@
+## v0.18.1 — Compact history and active cleaning controls
+
+- Task records scroll within a two-record viewport (the remaining records are retained).
+- Active cleaning shows Pause and Stop; when paused, Resume replaces Pause. Resume uses a dedicated guarded command when maps are enabled, never starts a new job.
+- Experimental read-only `clean/current_clean_task/get` polls only during a fresh active cleaning task (30-second successful refresh, 120-second failure backoff, five-second timeout). It uses the documented Flow 2 response shape and accepts only a matching map and explicit ordered room IDs. No raw task payload is stored. Existing integration-requested room assignment remains the fallback; otherwise only the reported current room is shown. Live cloud compatibility is not yet confirmed. No command format for starting cleaning has changed.
+
 # v0.18.0 — Native cloud cleaning history (bundled card v0.13.0)
 
 - Uses two read-only GET routes verified on a Flow 2 Compact Station account: `work_record/all` (v2) and `robot-journey/getAllData` (v2). Uses existing authentication. No MQTT or physical control changes.

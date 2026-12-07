@@ -9,6 +9,7 @@ from .live_protocol import fields, unframe, varint, pb_int, encode_varint
 
 MAP_TOPIC = 'map/get_map'
 START_TOPIC = 'clean/start_clean'
+CURRENT_TASK_TOPIC = 'clean/current_clean_task/get'
 RESET_TOPIC = 'consumable/reset_consumable_info'
 MODES = {'Vacuum': (2, 1), 'Mop': (3, 2), 'Vacuum and mop': (4, 4), 'Vacuum then mop': (5, 3)}
 # Exact, deliberately narrow English aliases; no fuzzy name matching or guessed codes.
@@ -126,3 +127,32 @@ def render_png(snapshot):
         def chunk(t,b):return struct.pack('>I',len(b))+t+b+struct.pack('>I',zlib.crc32(t+b)&0xffffffff)
         return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(rows))+chunk(b'IEND',b'')
     except (ValueError,zlib.error,OverflowError):return None
+
+
+def decode_current_task(payload):
+    """Read-only CleanTask response; reject unknown or mixed zone shapes.
+
+    Shape documented in sjmotew/NarwalIntegration issue #25 (Flow 2).
+    Cloud transport compatibility is not yet verified.
+    """
+    f = fields(unframe(payload))
+    raw = first(f, 2, 2)
+    if first(f, 1) != 1 or raw is None:
+        return None
+    task = fields(raw)
+    mid = first(task, 1)
+    items = task.get(2, [])
+    if not isinstance(mid, int) or not 0 < mid < 2**31 or not 0 < len(items) <= 250:
+        return None
+    ordered = []
+    for w, value in items:
+        if w != 2: return None
+        item = fields(value)
+        zone = fields(first(item, 1, 2, b''))
+        rid, order = first(zone, 2), first(item, 3)
+        if first(zone, 1) != 1 or not isinstance(rid, int) or not 0 < rid < 2**31 or not isinstance(order, int) or not 0 < order <= 250:
+            return None
+        ordered.append((order, rid))
+    if len({o for o, _ in ordered}) != len(ordered) or len({rid for _, rid in ordered}) != len(ordered):
+        return None
+    return {'map_id': mid, 'rooms': [rid for _, rid in sorted(ordered)], 'source': 'robot_current_task'}
