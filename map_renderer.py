@@ -189,6 +189,8 @@ def render(snapshot, active_room=None, trail=()):
         if all(p is not None for p in points): region_points.append([remap(p) for p in points])
     vector=build_vector(pixels,w,h,snapshot['rooms'],[x0/scale,y0/scale,(x1-x0)/scale,(y1-y0)/scale],region_points,[remap(p) for p in trail[-180:]])
     if vector:
+        if snapshot.get('format')==3 and type(snapshot.get('map_revision')) is int and snapshot['map_revision']>0:
+            vector['zone_grid']=[snapshot[k] for k in ('left','bottom','width','height','map_revision')]
         for key in ('walls','no_carpet','carpets'):
             vector[key]=[]
             for shape in snapshot.get(key,[]):

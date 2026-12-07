@@ -26,6 +26,7 @@ from .map_renderer import render, normalized, ACTIVE_TASKS
 from .map_layers import SAVED_MAP_TOPIC, decode_saved_maps
 from .display_map import DISPLAY_TOPIC, decode_display, project
 from .native_trajectory import NativeTrail
+from .zone_protocol import zone_start_payload
 from .live_protocol import task_code
 from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, decode_config, encode_setting
 from .const import OPTION_SETTINGS, OPTION_PLANS
@@ -954,7 +955,7 @@ class LiveStatus:
             raise ServiceValidationError('Conflicting or unknown parallel task. No action sent.')
         return base
 
-    async def _fetch_map_locked(self):
+    async def _fetch_map_locked(self, *, raw_snapshot=False):
         self.map_last_attempt = time.monotonic()
         raw = await self._exchange(MAP_TOPIC)
         try:
@@ -1004,7 +1005,7 @@ class LiveStatus:
         if not unchanged:
             self._save_map()
         self.notify()
-        return self.map_snapshot
+        return snapshot if raw_snapshot else self.map_snapshot
 
     async def async_fetch_saved_maps(self):
         if not self.maps_enabled: raise ServiceValidationError('Map access is not enabled.')
@@ -1035,14 +1036,14 @@ class LiveStatus:
             return await self._fetch_map_locked()
 
     @single_flight(action_key)
-    async def async_start_clean(self, rooms=None, mode=None, fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True):
+    async def async_start_clean(self, rooms=None, mode=None, fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True, zone=None, expected_grid=None):
         if not self.maps_enabled or not self.controls_enabled:
             raise ServiceValidationError('Enable map and vacuum controls first.')
         async with self.control_lock:
             if self.active_job_info():
                 raise CleanStartDeferred('A cleaning start is already acknowledged or active. No cleaning started.')
             await self._fresh_clean_start(allow_mop_drying)
-            snapshot = await self._fetch_map_locked()
+            snapshot = await self._fetch_map_locked(raw_snapshot=True) if zone is not None else await self._fetch_map_locked()
             base = await self._fresh_clean_start(allow_mop_drying)
             if base.get('map_id') != snapshot['map_id'] or (expected_map_id is not None and expected_map_id != snapshot['map_id']):
                 raise ServiceValidationError('Cannot confirm current map ID matches the retrieved map. No cleaning started.')
@@ -1056,10 +1057,15 @@ class LiveStatus:
             if mode != 'Vacuum' and (base.get('clean_water_tank_code') != 1 or base.get('dirty_water_tank_code') != 1):
                 raise ServiceValidationError('Both water tanks must report normal for mopping.')
             try:
-                payload = start_payload(snapshot, rooms, mode, fan, humidity, passes)
+                if zone is not None:
+                    if rooms is not None or not self.profile.has_tanks() or self.capability_flags.get('multi_zone_clean') is False:
+                        raise ValueError('Zone cleaning not supported')
+                    payload = await self.hass.async_add_executor_job(zone_start_payload,snapshot,zone,expected_grid,mode,fan,humidity,passes)
+                else:
+                    payload = start_payload(snapshot, rooms, mode, fan, humidity, passes)
             except (ValueError, TypeError, KeyError) as err:
-                raise ServiceValidationError('Invalid or restricted rooms or cleaning preferences. No action sent.') from None
-            requested_rooms = sorted(set(snapshot['rooms'])-set(snapshot['blocked'])) if rooms is None else list(rooms)
+                raise ServiceValidationError(str(err)+'. No action sent.' if zone is not None and isinstance(err,ValueError) else 'Invalid or restricted rooms or cleaning preferences. No action sent.') from None
+            requested_rooms = [] if zone is not None else sorted(set(snapshot['rooms'])-set(snapshot['blocked'])) if rooms is None else list(rooms)
             self.control_last_result = {'command':'start_clean','outcome':'pending'}
             try:
                 reply = await self._exchange(START_TOPIC,payload)
@@ -1072,6 +1078,7 @@ class LiveStatus:
             if reply.get('result_code') != 1:
                 raise HomeAssistantError(f"Narwal rejected start (result {reply.get('result_code')}).")
             self._active_job = {'map_id':snapshot['map_id'],'rooms':requested_rooms,'mode':mode,'source':'integration_start'}
+            if zone is not None: self._active_job['zones']=[list(zone)]
             self._active_job_at = time.monotonic()
             self._active_job_seen = task_code(self.base,1) in CLEANING and self.base.get('map_id')==snapshot['map_id']
             self.notify()

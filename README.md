@@ -1,3 +1,9 @@
+## v0.20.0 — Experimental rectangular zone cleaning (card v0.15.0)
+
+Flow 2 cloud readback confirms rectangular zone type 2, four selection corners and a separate grid-cell perimeter. A captured unobstructed rectangle was reproduced exactly (102 perimeter points). The Clean card can switch to Zone (beta), drag one rectangle, redraw it or clear it, and request a supervised native vacuum-and-mop zone clean. The start request is experimental: live start acceptance and firmware behavior are not yet verified. The mode is intentionally limited to vacuum-and-mop; auxiliary parameters reproduce the captured task; suction, humidity and passes use the established parameter fields.
+
+Requires a fresh format-3 map, recognized map geometry, normal water tanks and idle/docked or permitted mop-drying state. The start validates map ID, geometry and revision against a fresh fetch, limits size, rejects unknown/obstructed cells, restricted rooms, multiple rooms and mapped no-go/virtual-wall bounding-box intersections. This is not a collision or navigation guarantee. The robot's own safety restrictions remain authoritative. No automatic replay, including on timeout. Supervise the first test; choose clear floor, away from stairs and hazards. Active rectangular tasks reported by the robot are outlined and locked against editing. Existing room plans, history and trajectory behavior are retained. Multi-zone starts, move/resize handles, named/scheduled zones, other cleaning modes, irregular clipping and other map formats are deferred.
+
 ## v0.19.0 — Native live cleaning trajectory
 
 - Decodes packed float X/Y coordinate arrays in full map field 13 and live display-map field 2, verified using a Flow 2 cloud capture. All 155 live windows contained 30 points, and their exact overlapping coordinates reconstructed the final 1,794-point path from the 1,654-point initial map.

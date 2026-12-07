@@ -80,7 +80,7 @@ def decode_map(payload, overrides=None):
     from .map_renderer import geometry
     from .map_layers import decode_layers,map_name
     g={**geometry(m),'width':first(m,4),'height':first(m,5)}
-    return {**g,**decode_layers(m,g),'map_name':map_name(m,map_id),'map_id':map_id,'rooms':rooms,'blocked':sorted(blocked),'width':first(m,4),
+    return {**g,**decode_layers(m,g),'map_name':map_name(m,map_id),'map_id':map_id,'map_revision':first(m,34),'rooms':rooms,'blocked':sorted(blocked),'width':first(m,4),
             'height':first(m,5),'native_trajectory':decode_trajectory(first(m,13,2)), 'grid':first(m,17,2,b''),'format':first(m,18),'rotation':first(m,25,default=0)}
 
 def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2, passes=1):
@@ -146,14 +146,24 @@ def decode_current_task(payload):
     if not isinstance(mid, int) or not 0 < mid < 2**31 or not 0 < len(items) <= 250:
         return None
     ordered = []
+    kinds=set()
+    from .zone_protocol import read_rectangle
     for w, value in items:
         if w != 2: return None
         item = fields(value)
         zone = fields(first(item, 1, 2, b''))
-        rid, order = first(zone, 2), first(item, 3)
-        if first(zone, 1) != 1 or not isinstance(rid, int) or not 0 < rid < 2**31 or not isinstance(order, int) or not 0 < order <= 250:
-            return None
-        ordered.append((order, rid))
-    if len({o for o, _ in ordered}) != len(ordered) or len({rid for _, rid in ordered}) != len(ordered):
-        return None
-    return {'map_id': mid, 'rooms': [rid for _, rid in sorted(ordered)], 'source': 'robot_current_task'}
+        rid, order, kind = first(zone, 2), first(item, 3), first(zone,1)
+        if not isinstance(order,int) or not 0<order<=250:return None
+        kinds.add(kind)
+        if kind==1 and isinstance(rid,int) and 0<rid<2**31:
+            ordered.append((order,rid))
+        elif kind==2:
+            rect=read_rectangle(zone)
+            if rect is None:return None
+            ordered.append((order,rect))
+        else:return None
+    if len(kinds)!=1 or len({o for o,_ in ordered})!=len(ordered):return None
+    values=[value for _,value in sorted(ordered)]
+    if 2 in kinds:return {'map_id':mid,'rooms':[],'zones':values,'source':'robot_current_task'}
+    if len(set(values))!=len(values):return None
+    return {'map_id':mid,'rooms':values,'source':'robot_current_task'}

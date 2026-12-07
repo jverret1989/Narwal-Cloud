@@ -185,6 +185,13 @@ class NarwalCloudVacuum(StateVacuumEntity):
             if self.live.plans is None:
                 raise ServiceValidationError('Enable local cleaning plans first.')
             return await self.live.plans.command(command,params)
+        if command == 'clean_zone':
+            if not isinstance(params,dict) or set(params)-{'zone','grid','map_id','mode','fan','humidity','passes','experimental_confirmed'} or params.get('experimental_confirmed') is not True:
+                raise ServiceValidationError('Explicit experimental zone confirmation required.')
+            mid=params.get('map_id'); zone=params.get('zone'); grid=params.get('grid')
+            if type(mid) is not int or mid<=0 or not isinstance(zone,list) or len(zone)!=4 or any(type(x) is not int for x in zone) or not isinstance(grid,list) or len(grid)!=5 or any(type(x) is not int for x in grid):
+                raise ServiceValidationError('Invalid zone or current map geometry.')
+            return await self.live.async_start_clean(mode=params.get('mode'),fan=params.get('fan'),humidity=params.get('humidity'),passes=params.get('passes',1),expected_map_id=mid,zone=zone,expected_grid=grid)
         if command != 'clean_rooms' or not isinstance(params,dict):
             raise ServiceValidationError('Use clean_rooms with a params dictionary containing room IDs.')
         rooms=params.get('rooms')
