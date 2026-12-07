@@ -32,7 +32,7 @@
     "step": {
       "init": {
         "title": "Narwal - Cloud options",
-        "description": "Configure maintenance polling, optional MQTT controls, map access and local history. New start/reset actions require fresh idle status. Reset only after replacing the corresponding part. Local history starts at installation and is not app history.",
+        "description": "Configure maintenance polling, optional MQTT controls, map access and local history. New start/reset actions require fresh idle status. Reset only after replacing the corresponding part. History enables read-only native cloud synchronization and local observed history fallback.",
         "data": {
           "refresh_minutes": "Refresh interval",
           "live_status": "Enable live MQTT status",
@@ -41,7 +41,7 @@
           "cleaning_preferences": "Enable experimental cleaning preferences",
           "maintenance_resets": "Enable experimental maintenance reset buttons",
           "map_controls": "Enable experimental map and room cleaning",
-          "local_history": "Enable local observed cleaning history",
+          "local_history": "Enable cleaning history (cloud and local fallback)",
           "map_auto_refresh": "Automatically refresh floor maps and saved floors",
           "map_cache": "Keep last floor map on disk (private home layout)",
           "room_name_overrides": "Room name overrides (optional JSON: map ID → room ID → name)",

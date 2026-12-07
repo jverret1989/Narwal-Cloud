@@ -13,7 +13,7 @@ SPECS=(('observed_sessions','Observed cleaning sessions',None,None),
 class HistorySensor(SensorEntity):
     _attr_has_entity_name=True
     _attr_should_poll=False
-    _unrecorded_attributes=frozenset({'chart_sessions'})
+    _unrecorded_attributes=frozenset({'chart_sessions','native_records','native_daily','native_totals','native_records_at','native_stats_at','native_records_error','native_stats_error'})
     def __init__(self,c,key,name,device_class,unit):
         self.live=c.live
         self.key=key
@@ -45,4 +45,5 @@ class HistorySensor(SensorEntity):
             # Compact transport preserves all retained records for calendar charts.
             attrs['chart_sessions']=[[r.get('ended_at'),r.get('started_at'),r.get('area_m2'),r.get('elapsed_seconds'),bool(r.get('partial'))] for r in records]
             attrs['chart_schema']=1
+            if self.live.native_history:attrs.update(self.live.native_history.attributes())
         return attrs

@@ -83,5 +83,6 @@ async def async_remove_entry(hass, entry):
     from homeassistant.helpers.storage import Store
     from .const import DOMAIN
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history').async_remove()
+    await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.native_history').async_remove()
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.map').async_remove()
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.plans').async_remove()

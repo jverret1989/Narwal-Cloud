@@ -163,6 +163,8 @@ class LiveStatus:
         self.saved_maps_last_attempt = 0.0
         self.saved_maps_active_id = None
         self.history = HistoryTracker()
+        from .native_history import NativeHistory
+        self.native_history = NativeHistory(self) if self.history_enabled else None
         from .automation_events import AutomationEvents
         self.automation_events = AutomationEvents(self)
         self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
@@ -205,6 +207,9 @@ class LiveStatus:
             data = await self.history_store.async_load()
             if isinstance(data, dict) and isinstance(data.get('records'), list):
                 self.history = HistoryTracker(data['records'])
+
+        if self.native_history:
+            await self.native_history.load()
 
     async def async_load_map(self):
         if not self.map_cache:
@@ -265,6 +270,7 @@ class LiveStatus:
         working = self.working if self.work_at and time.monotonic()-self.work_at<=WORK_MAX_AGE else {}
         if self.history.observe(self.base, working, datetime.now(timezone.utc)):
             self.history_store.async_delay_save(lambda: {'records':self.history.records}, 2)
+            if self.native_history:self.native_history.request_after_clean()
 
     def supports_command(self, command):
         return command_supported(command, self.capability_flags)
@@ -392,6 +398,7 @@ class LiveStatus:
             self.notify()
 
     def start(self):
+        if self.native_history:self.native_history.start()
         self.task = self.entry.async_create_background_task(self.hass, self._run(), 'narwal MQTT status')
         self.capability_task = self.entry.async_create_background_task(self.hass, self._discover_capabilities(), 'narwal feature discovery')
         if self.settings_enabled:
@@ -402,6 +409,7 @@ class LiveStatus:
             self.map_task = self.entry.async_create_background_task(self.hass, self._auto_map(), 'narwal map refresh')
 
     async def stop(self):
+        if self.native_history:await self.native_history.stop()
         if self.plans:
             await self.plans.stop()
         self.stop_event.set()

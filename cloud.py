@@ -102,12 +102,12 @@ class CloudClient:
         self.auth_failures = 0
         self.auth_state = "Not authenticated"
 
-    async def _request(self, host: str, path: str, stage: str, *, payload: dict | None = None, authenticated: bool = False) -> Any:
+    async def _request(self, host: str, path: str, stage: str, *, payload: dict | None = None, authenticated: bool = False, query: dict | None = None) -> Any:
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
         if authenticated and self.token:
             headers["Auth-Token"] = self.token
         try:
-            async with self.session.request("POST" if payload is not None else "GET", f"https://{host}{path}", json=payload, headers=headers, timeout=aiohttp.ClientTimeout(total=20), allow_redirects=False) as response:
+            async with self.session.request("POST" if payload is not None else "GET", f"https://{host}{path}", json=payload, params=query, headers=headers, timeout=aiohttp.ClientTimeout(total=20), allow_redirects=False) as response:
                 if response.status != 200:
                     raise CloudError(stage, response.status)
                 data = await response.json(content_type=None)
@@ -150,18 +150,18 @@ class CloudClient:
             self.last_auth_at = datetime.now(timezone.utc).isoformat()
             self.auth_state = "Authenticated"
 
-    async def _app(self, path: str, stage: str, payload: dict | None = None) -> Any:
+    async def _app(self, path: str, stage: str, payload: dict | None = None, *, query: dict | None = None) -> Any:
         if not self.token:
             await self.login()
         generation = self.auth_generation
         host = f"{self.region}-app.narwaltech.com"
         try:
-            return await self._request(host, path, stage, payload=payload, authenticated=True)
+            return await self._request(host, path, stage, payload=payload, authenticated=True, query=query)
         except CloudError as err:
             if err.code not in (401, 130105, 130109, "token_error"):
                 raise
             await self.login(expected_generation=generation)
-            return await self._request(host, path, stage, payload=payload, authenticated=True)
+            return await self._request(host, path, stage, payload=payload, authenticated=True, query=query)
 
     async def devices(self) -> list[dict]:
         result = await self._app(DEVICES_PATH, "Device discovery")
@@ -173,3 +173,9 @@ class CloudClient:
     async def consumables(self, device_id: str, product_id: str) -> dict[str, Consumable]:
         result = await self._app(CONSUMABLES_PATH, "Consumables", {"deviceId": device_id, "productId": product_id})
         return parse_consumables(result)
+
+    async def history_records(self, device_id, product_id):
+        return await self._app('/sweeper-map-scheme-app-server/v2/work_record/all', 'History records', query={'deviceId':device_id,'productId':product_id,'pageNum':1,'pageSize':10})
+
+    async def history_statistics(self, device_id, product_id):
+        return await self._app('/clean-record-statistics-server/v2/robot-journey/getAllData', 'History statistics', query={'deviceId':device_id,'productId':product_id})
