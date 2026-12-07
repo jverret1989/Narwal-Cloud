@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.13.1 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.14.0 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -39,7 +39,7 @@ class NarwalCloudCard extends HTMLElement {
       // Keep all control, registry and map safety fields in the structural signature.
       // The six fallback display sensors affect only header/status/metrics.
       if(i>=8&&i<=13)return [id];
-      if(i===1&&st.attributes?.vector_map){const a={...st.attributes};if(a.display_overlay)a.display_overlay={room:a.display_overlay.room};return [st.state,a];}
+      if(i===1&&st.attributes?.vector_map){const a={...st.attributes};if(a.display_overlay)a.display_overlay={room:a.display_overlay.room,trajectory_source:a.display_overlay.trajectory_source,trajectory_recovered:a.display_overlay.trajectory_recovered};return [st.state,a];}
       return [st.state,st.attributes];
     }));
   }
@@ -213,8 +213,8 @@ class NarwalCloudCard extends HTMLElement {
     const live=ma.display_overlay,v=ma.vector_map;
     const trail=Array.isArray(live?.trail)&&live.trail.length?live.trail:v.trail;
     if(this._layers.trail&&!readonly){
-      const points=(Array.isArray(trail)?trail:[]).slice(-600);let previous=null,d='';const maxGap=12;
-      for(const point of points){const q=xy(point);if(!q){previous=null;continue;}if(previous&&Math.hypot(q[0]-previous[0],q[1]-previous[1])<=maxGap){d+=`M${previous.join(' ')}L${q.join(' ')} `;}previous=q;}
+      const points=(Array.isArray(trail)?trail:[]).slice(live?.trajectory_source==='native'?-12000:-600);let previous=null,d='';const maxGap=12;
+      for(const point of points){const q=xy(point);if(!q){previous=null;continue;}if(previous&&Math.hypot(q[0]-previous[0],q[1]-previous[1])<=maxGap){d+=`M${previous.map(x=>x.toFixed(3)).join(' ')}L${q.map(x=>x.toFixed(3)).join(' ')} `;}previous=q;}
       if(d){const attrs={d,fill:'none','stroke-linecap':'round','stroke-linejoin':'round','vector-effect':'non-scaling-stroke','pointer-events':'none'};svg.append(this._svg('path',{...attrs,class:'trail-shadow',stroke:'#6678a5','stroke-opacity':.52,'stroke-width':2.8}),this._svg('path',{...attrs,class:'trail-line',stroke:'#ffffff','stroke-opacity':.94,'stroke-width':1.35}));}
     }
   }
@@ -437,7 +437,7 @@ class NarwalCloudCard extends HTMLElement {
       map.append(wrap);
     }else{map.append(this._el('div','empty','No floor map yet. Press Refresh or use the integration’s Refresh floor map button.'));}
     clean.append(map);
-    const stamp=this._el('div','stamp',ma.cached_map?'Saved map • refresh for current positions':m?.state&&!['unknown','unavailable'].includes(m.state)?`Map updated ${new Date(m.state).toLocaleString()}`:'Map not loaded');clean.append(stamp);if(ma.display_overlay)clean.append(this._el('small','stamp','Live position samples · not exact cleaning trajectory'));if(ma.map_error)clean.append(this._el('div','message',ma.map_error));
+    const stamp=this._el('div','stamp',ma.cached_map?'Saved map • refresh for current positions':m?.state&&!['unknown','unavailable'].includes(m.state)?`Map updated ${new Date(m.state).toLocaleString()}`:'Map not loaded');clean.append(stamp);if(ma.display_overlay)clean.append(this._el('small','stamp',ma.display_overlay.trajectory_source==='native'?(ma.display_overlay.trajectory_recovered?'Native cleaning trajectory · recovered from robot map':'Native cleaning trajectory · live updates'):'Live position samples · not exact cleaning trajectory'));if(ma.map_error)clean.append(this._el('div','message',ma.map_error));
     const roomHead=this._el('div','mapbar room-selection');
     const selectedNames=[...(running?jobRooms:this._selected)].map(id=>ma.rooms?.[id]||`Room ${id}`);
     const roomCopy=this._el('div','room-copy');

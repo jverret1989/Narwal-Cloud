@@ -1,3 +1,11 @@
+## v0.19.0 — Native live cleaning trajectory
+
+- Decodes packed float X/Y coordinate arrays in full map field 13 and live display-map field 2, verified using a Flow 2 cloud capture. All 155 live windows contained 30 points, and their exact overlapping coordinates reconstructed the final 1,794-point path from the 1,654-point initial map.
+- Recover the earlier active-job path after HA restart/reconnect by correlating a fresh full map with a live trajectory window. No persistent trajectory history or raw payload storage. Keep up to 12,000 native points in memory, clear on job/map boundary or MQTT reconnect, suppress duplicate windows, and break lines at unmatched windows, out-of-map points and large jumps. Earlier paths are not guessed if correlation fails; use observed position samples when native trajectory is unavailable.
+- The bundled card labels native versus observed trails, retains the existing Cleaning trail toggle and supports paths longer than the previous 600-point UI limit. PNG map remains the existing static/sampled map; native trajectory is drawn on the interactive vector map. Live map attributes remain excluded from Recorder.
+- The existing current-task cloud request was verified on the capture (three ordered room IDs returned). No completion markers inferred from robot motion. Cleaned-area grid encoding, room-completion semantics, historical map detail retrieval and floor switching remain unverified and are not enabled by this release.
+- Tests: actual private capture replay and coordinate projection, exact trajectory reconstruction, restart correlation, malformed payload rejection, overlap/gap/reset behavior, current-task and existing pause/resume/history browser regressions. Capture data is not distributed. Installed HA runtime and new live card performance still need verification.
+
 ## v0.18.1 — Compact history and active cleaning controls
 
 - Task records scroll within a two-record viewport (the remaining records are retained).

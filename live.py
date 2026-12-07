@@ -25,6 +25,7 @@ from .polling import polling_policy, poll_due
 from .map_renderer import render, normalized, ACTIVE_TASKS
 from .map_layers import SAVED_MAP_TOPIC, decode_saved_maps
 from .display_map import DISPLAY_TOPIC, decode_display, project
+from .native_trajectory import NativeTrail
 from .live_protocol import task_code
 from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, decode_config, encode_setting
 from .const import OPTION_SETTINGS, OPTION_PLANS
@@ -149,6 +150,7 @@ class LiveStatus:
         self.display_key = None
         self.display_position = None
         self.display_trail = []
+        self.native_trail = NativeTrail()
         self.display_at = 0.0
         self.display_stamp = None
         self.display_room = None
@@ -480,6 +482,9 @@ class LiveStatus:
         self.control_subscriptions.clear()
         self.display_subscribed = False
         self.display_at = 0.0
+        self.display_stamp = None
+        self.display_trail = []
+        self.native_trail.clear()
         self._cancel_control()
         self.connection_state = 'Subscribing' if success else 'Disconnected'
         if not success:
@@ -587,6 +592,7 @@ class LiveStatus:
             pos=project(data['position'], self.display_grid, self.map_snapshot.get('vector_map'))
             if pos is None: return
             self.display_position=pos
+            self.native_trail.update(data['trajectory'])
             if self.display_at and now-self.display_at>10 and self.display_trail and self.display_trail[-1] is not None: self.display_trail.append(None)
             if not self.display_trail or pos!=self.display_trail[-1]: self.display_trail=(self.display_trail+[pos])[-600:]
             self.display_room=data['room'] if data['room'] in self.map_snapshot['rooms'] else None
@@ -597,19 +603,30 @@ class LiveStatus:
             self.decode_errors+=1
 
     def display_overlay(self):
-        if (self.display_at and time.monotonic()-self.display_at<=15 and self.base_is_fresh()
-                and self.map_snapshot and self.base.get('map_id')==self.map_snapshot['map_id']
-                and task_code(self.base,1) in (*ACTIVE_TASKS,10)):
-            return {'position':self.display_position,'trail':self.display_trail,'room':self.display_room}
-        return None
+        if (not self.base_is_fresh() or self.map_cached or not self.map_snapshot
+                or self.base.get('map_id')!=self.map_snapshot['map_id']
+                or task_code(self.base,1) not in (*ACTIVE_TASKS,10)):
+            return None
+        fresh = self.display_at and time.monotonic()-self.display_at<=15
+        native = self.native_trail.points
+        if not fresh and not native:
+            return None
+        trail = ([project(p,self.display_grid,self.map_snapshot.get('vector_map')) for p in native]
+                 if native else self.display_trail)
+        return {'position':self.display_position if fresh else None, 'trail':trail,
+                'room':self.display_room if fresh else None,
+                'trajectory_source':'native' if native else 'observed',
+                'trajectory_recovered':bool(native and self.native_trail.recovered)}
 
     def _store_base(self, data):
         if self.base and any(self.base.get('robot_task_status_fields', {}).get(key) != data.get('robot_task_status_fields', {}).get(key) for key in ('1','12')):
             self.working, self.work_at = {}, 0.0
-        if task_code(data,1) in ACTIVE_TASKS and task_code(self.base,1) not in (*ACTIVE_TASKS,10):
+        if (data.get("map_id") != (self.base or {}).get("map_id") or
+                (task_code(data,1) in (*ACTIVE_TASKS,10)) != (task_code(self.base,1) in (*ACTIVE_TASKS,10))):
             self.map_trail = []
             self.map_trail_key = None
             self.display_trail = []
+            self.native_trail.clear()
             self.display_at = 0.0
             self.display_stamp = None
         self._observe_active_job(data)
@@ -942,6 +959,7 @@ class LiveStatus:
         raw = await self._exchange(MAP_TOPIC)
         try:
             snapshot = await self.hass.async_add_executor_job(decode_map, raw, self.room_overrides)
+            native_points = snapshot.pop("native_trajectory", [])
             self.last_map_format = snapshot.get('format')
             key = (snapshot['map_id'],snapshot['width'],snapshot['height'],snapshot['left'],snapshot['bottom'],snapshot['rotation'])
             trail = list(self.map_trail) if self.map_trail_key==key else []
@@ -971,10 +989,13 @@ class LiveStatus:
         new_key=(key,tuple((metadata.get('vector_map') or {}).get('view_box',[])))
         if self.display_key!=new_key:
             self.display_trail=[]
+            self.native_trail.clear()
             self.display_at=0.0
             self.display_stamp=None
         self.display_key=new_key
         self.display_grid=(snapshot['width'],snapshot['height'],snapshot['left'],snapshot['bottom'])
+        if self.base_is_fresh() and self.base.get('map_id')==snapshot['map_id'] and task_code(self.base,1) in (*ACTIVE_TASKS,10):
+            self.native_trail.seed(native_points)
         self.map_field_summary=snapshot.get('opaque_fields',{})
         self.map_png = png
         self.map_updated = datetime.now(timezone.utc)

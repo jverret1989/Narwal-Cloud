@@ -1,13 +1,14 @@
-"""Read-only display-map pose decoder; no binary trajectory guesses."""
+"""Read-only display-map pose and native trajectory decoder."""
 from .advanced_protocol import first
 from .live_protocol import fields, unframe
 from .map_renderer import pose
+from .native_trajectory import decode_trajectory
 DISPLAY_TOPIC = 'map/display_map'
 
 def decode_display(payload):
     f=fields(unframe(payload))
     return {'position':pose(first(f,1,2)), 'room':first(f,4), 'map_type':first(f,6),
-            'timestamp':first(f,10), 'trajectory_bytes':sum(len(b) for w,b in f.get(2,[]) if w==2)}
+            'trajectory':decode_trajectory(first(f,2,2)), 'timestamp':first(f,10), 'trajectory_bytes':sum(len(b) for w,b in f.get(2,[]) if w==2)}
 
 def project(position, grid, vector):
     if position is None or not grid or not vector: return None

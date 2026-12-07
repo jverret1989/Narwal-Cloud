@@ -6,6 +6,7 @@ import struct
 import json
 import zlib
 from .live_protocol import fields, unframe, varint, pb_int, encode_varint
+from .native_trajectory import decode_trajectory
 
 MAP_TOPIC = 'map/get_map'
 START_TOPIC = 'clean/start_clean'
@@ -80,7 +81,7 @@ def decode_map(payload, overrides=None):
     from .map_layers import decode_layers,map_name
     g={**geometry(m),'width':first(m,4),'height':first(m,5)}
     return {**g,**decode_layers(m,g),'map_name':map_name(m,map_id),'map_id':map_id,'rooms':rooms,'blocked':sorted(blocked),'width':first(m,4),
-            'height':first(m,5),'grid':first(m,17,2,b''),'format':first(m,18),'rotation':first(m,25,default=0)}
+            'height':first(m,5),'native_trajectory':decode_trajectory(first(m,13,2)), 'grid':first(m,17,2,b''),'format':first(m,18),'rotation':first(m,25,default=0)}
 
 def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2, passes=1):
     if mode not in MODES or type(fan) is not int or fan not in range(1,6) or type(humidity) is not int or humidity not in range(1,4) or type(passes) is not int or passes not in (1,2):
@@ -133,7 +134,7 @@ def decode_current_task(payload):
     """Read-only CleanTask response; reject unknown or mixed zone shapes.
 
     Shape documented in sjmotew/NarwalIntegration issue #25 (Flow 2).
-    Cloud transport compatibility is not yet verified.
+    Cloud readback verified on a Flow 2 multi-room capture.
     """
     f = fields(unframe(payload))
     raw = first(f, 2, 2)
