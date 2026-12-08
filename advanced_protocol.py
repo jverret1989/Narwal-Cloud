@@ -83,16 +83,42 @@ def decode_map(payload, overrides=None):
     return {**g,**decode_layers(m,g),'map_name':map_name(m,map_id),'map_id':map_id,'map_revision':first(m,34),'rooms':rooms,'blocked':sorted(blocked),'width':first(m,4),
             'height':first(m,5),'native_trajectory':decode_trajectory(first(m,13,2)), 'grid':first(m,17,2,b''),'format':first(m,18),'rotation':first(m,25,default=0)}
 
-def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2, passes=1):
+def validate_room_preferences(value, rooms, mode):
+    """Strict JSON-compatible per-room settings, or None for uniform plans."""
+    if value is None:
+        return None
+    if mode != 'Vacuum and mop' or not isinstance(rooms, list) or not rooms or not isinstance(value, dict) or set(value) != {str(r) for r in rooms}:
+        raise ValueError('Individual preferences require vacuum and mop and exactly the selected room IDs')
+    result = {}
+    for rid, pref in value.items():
+        if not isinstance(pref, dict) or set(pref) != {'fan','humidity','passes'}:
+            raise ValueError('Invalid individual room preferences')
+        for k, allowed in [('fan',range(1,6)),('humidity',range(1,4)),('passes',(1,2))]:
+            if type(pref[k]) is not int or pref[k] not in allowed:
+                raise ValueError('Invalid individual room preference value')
+        result[rid] = dict(pref)
+    return result
+
+
+def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2, passes=1, room_preferences=None):
     if mode not in MODES or type(fan) is not int or fan not in range(1,6) or type(humidity) is not int or humidity not in range(1,4) or type(passes) is not int or passes not in (1,2):
         raise ValueError('Invalid cleaning preferences')
     allowed=set(snapshot['rooms'])-set(snapshot['blocked'])
     ids=sorted(allowed) if rooms is None else rooms
     if not isinstance(ids,list) or not ids or any(type(i) is not int or i not in allowed for i in ids) or len(set(ids))!=len(ids):
         raise ValueError('No eligible rooms or invalid/restricted room selection')
+    custom=validate_room_preferences(room_preferences, rooms, mode)
     cm, task=MODES[mode]
+    if custom is not None: task=7  # captured custom room task
     body=pb_int(1,snapshot['map_id'])
     for order,rid in enumerate(ids,1):
+        if custom is not None:
+            p=custom[str(rid)]
+            # Observed auxiliary values: field 3 = 1; field 8 = 1 or 2.
+            # Keep field 8 at the observed default 1, not an inferred passes mapping.
+            param=b''.join(pb_int(k,v) for k,v in [(1,4),(2,p['fan']),(3,1),(4,p['humidity']),(7,p['passes']),(8,1)])
+            body+=blob(2,blob(1,pb_int(1,1)+pb_int(2,rid))+blob(2,param)+pb_int(3,order))
+            continue
         param=pb_int(1,cm)
         if cm in (2,4,5): param+=pb_int(2,fan)
         if cm in (3,4,5): param+=pb_int(4,humidity)

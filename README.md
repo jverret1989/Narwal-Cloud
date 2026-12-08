@@ -1,3 +1,10 @@
+## v0.21.0 — Individual room preferences (beta, card v0.16.0)
+
+- Clean and Plans support an opt-in Individual rooms editor for a shared Vacuum and mop mode, with independently selected suction, mop humidity and one/two passes per room. New selections inherit the uniform defaults; saved plans preserve ordered room IDs and settings. Existing uniform commands and plans remain compatible.
+- Flow 2 read-only cloud capture confirmed task type 7, two ordered room items and different humidity/pass settings. The experimental start encoder submits one native task with separate parameter blocks. Field 3 and field 8 use observed values of 1; field 8 semantics and opaque task metadata are not verified. This is not an exact replay of the original task. Mixed cleaning modes are not enabled. The outgoing custom start and settings behavior are not yet live tested. Test manually before enabling automatic schedules. Other models are not verified.
+- Reuses existing fresh robot status, map ID, eligible room, normal tank and duplicate-start guards; rejects missing, extra or invalid per-room preferences. No automatic resend of unconfirmed physical commands. Existing schedule recovery rules are unchanged.
+- Validation: capture field comparison, synthetic encoding/validation, byte-for-byte uniform command regression across four modes, plan JSON round trip, Chromium manual start and plan save/edit payload tests, Python and JS syntax checks. No installed HA runtime or real robot start was tested in this build. Existing zones/history/trajectory code is unchanged but not fully regression-tested in this release.
+
 ## v0.20.1 — Zone visibility during mop drying (card v0.15.1)
 
 - Show the zone selector when map controls are enabled and no cleaning job is active, including normal mop drying. When required map geometry, model evidence or current floor is unavailable, show a disabled selector with an explanation instead of hiding it. Keep active/acknowledged jobs locked, including if drying is reported concurrently.

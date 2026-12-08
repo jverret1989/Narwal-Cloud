@@ -1036,7 +1036,7 @@ class LiveStatus:
             return await self._fetch_map_locked()
 
     @single_flight(action_key)
-    async def async_start_clean(self, rooms=None, mode=None, fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True, zone=None, expected_grid=None):
+    async def async_start_clean(self, rooms=None, mode=None, fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True, zone=None, expected_grid=None, room_preferences=None):
         if not self.maps_enabled or not self.controls_enabled:
             raise ServiceValidationError('Enable map and vacuum controls first.')
         async with self.control_lock:
@@ -1058,11 +1058,11 @@ class LiveStatus:
                 raise ServiceValidationError('Both water tanks must report normal for mopping.')
             try:
                 if zone is not None:
-                    if rooms is not None or not self.profile.has_tanks() or self.capability_flags.get('multi_zone_clean') is False:
+                    if rooms is not None or room_preferences is not None or not self.profile.has_tanks() or self.capability_flags.get('multi_zone_clean') is False:
                         raise ValueError('Zone cleaning not supported')
                     payload = await self.hass.async_add_executor_job(zone_start_payload,snapshot,zone,expected_grid,mode,fan,humidity,passes)
                 else:
-                    payload = start_payload(snapshot, rooms, mode, fan, humidity, passes)
+                    payload = start_payload(snapshot, rooms, mode, fan, humidity, passes, room_preferences)
             except (ValueError, TypeError, KeyError) as err:
                 raise ServiceValidationError(str(err)+'. No action sent.' if zone is not None and isinstance(err,ValueError) else 'Invalid or restricted rooms or cleaning preferences. No action sent.') from None
             requested_rooms = [] if zone is not None else sorted(set(snapshot['rooms'])-set(snapshot['blocked'])) if rooms is None else list(rooms)

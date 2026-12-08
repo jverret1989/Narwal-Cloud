@@ -15,12 +15,13 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN
-from .advanced_protocol import MODES
+from .advanced_protocol import MODES, validate_room_preferences
 from .control_protocol import CleanStartDeferred, clean_start_block
 
 _LOGGER = logging.getLogger(__name__)
 MAX_PLANS = 20
 FIELDS = {'name','map_id','rooms','mode','fan','humidity','passes','days','time','enabled'}
+OPTIONAL_FIELDS = {'room_preferences'}
 POLICY_DEFAULTS = {'allow_mop_drying':False, 'busy_retry_minutes':0, 'missed_recovery_minutes':0}
 RESULTS = {'attempting','acknowledged','failed_or_unconfirmed','skipped_overlap','skipped_busy','waiting_busy','expired_busy','waiting_connection','expired_connection','cancelled_pending'}
 ID_RE = re.compile(r'[0-9a-f]{32}\Z')
@@ -28,7 +29,7 @@ TIME_RE = re.compile(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]\Z')
 
 
 def validate_plan(data):
-    if not isinstance(data, dict) or not FIELDS <= set(data) or set(data)-FIELDS-set(POLICY_DEFAULTS):
+    if not isinstance(data, dict) or not FIELDS <= set(data) or set(data)-FIELDS-set(POLICY_DEFAULTS)-OPTIONAL_FIELDS:
         raise ValueError('Unexpected or missing plan fields')
     data={**POLICY_DEFAULTS,**data}
     if type(data['allow_mop_drying']) is not bool or any(type(data[k]) is not int or data[k] not in (0,15,30,60) for k in ('busy_retry_minutes','missed_recovery_minutes')):
@@ -45,6 +46,7 @@ def validate_plan(data):
     for key, choices in [('fan',range(1,6)),('humidity',range(1,4)),('passes',(1,2))]:
         if type(data[key]) is not int or data[key] not in choices:
             raise ValueError('Invalid cleaning preference')
+    data['room_preferences']=validate_room_preferences(data.get('room_preferences'), rooms, mode)
     days, clock, enabled = data['days'],data['time'],data['enabled']
     if not isinstance(days,list) or any(type(d) is not int or d not in range(7) for d in days) or len(set(days))!=len(days) or type(enabled) is not bool:
         raise ValueError('Invalid weekly schedule')
@@ -114,7 +116,7 @@ class LocalPlans:
                 pid=row['id']
                 if not isinstance(pid,str) or not ID_RE.fullmatch(pid) or pid in loaded:
                     raise ValueError('Invalid plan ID')
-                plan=validate_plan({k:row[k] for k in FIELDS | set(POLICY_DEFAULTS) if k in row})
+                plan=validate_plan({k:row[k] for k in FIELDS | set(POLICY_DEFAULTS) | OPTIONAL_FIELDS if k in row})
                 last_slot=row.get('last_slot')
                 if last_slot is not None:
                     if not isinstance(last_slot,str) or len(last_slot)!=16:
@@ -221,6 +223,8 @@ class LocalPlans:
                 if 'allow_mop_drying' not in params['plan']:
                     plan['allow_mop_drying']=old.get('allow_mop_drying',False) if old else True
                 if old is not None:
+                    if old.get('room_preferences') is not None and 'room_preferences' not in params['plan']:
+                        raise ServiceValidationError('Update the card before editing individual room preferences.')
                     for k in ('busy_retry_minutes','missed_recovery_minutes'):
                         if k not in params['plan']: plan[k]=old.get(k,0)
                 if old is None and len(self.plans)>=MAX_PLANS:
@@ -272,7 +276,7 @@ class LocalPlans:
         plan=await self._result(plan,'attempting',slot,scheduled=scheduled)
         self._check()
         try:
-            await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],expected_map_id=plan['map_id'],allow_mop_drying=not scheduled or plan.get('allow_mop_drying',False))
+            await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],expected_map_id=plan['map_id'],allow_mop_drying=not scheduled or plan.get('allow_mop_drying',False),room_preferences=plan.get('room_preferences'))
         except CleanStartDeferred:
             if scheduled and slot and self._can_wait(plan,slot,dt_util.now(),'busy'):
                 await self._result(plan,'waiting_busy',slot,scheduled=True,pending=True)
