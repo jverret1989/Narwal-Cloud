@@ -26,7 +26,7 @@ from .map_renderer import render, normalized, ACTIVE_TASKS
 from .map_layers import SAVED_MAP_TOPIC, decode_saved_maps
 from .display_map import DISPLAY_TOPIC, decode_display, project
 from .native_trajectory import NativeTrail
-from .zone_protocol import zone_start_payload
+from .zone_protocol import zone_start_payload, zone_rectangles
 from .live_protocol import task_code
 from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, decode_config, encode_setting
 from .const import OPTION_SETTINGS, OPTION_PLANS
@@ -1078,7 +1078,7 @@ class LiveStatus:
             if reply.get('result_code') != 1:
                 raise HomeAssistantError(f"Narwal rejected start (result {reply.get('result_code')}).")
             self._active_job = {'map_id':snapshot['map_id'],'rooms':requested_rooms,'mode':mode,'source':'integration_start'}
-            if zone is not None: self._active_job['zones']=[list(zone)]
+            if zone is not None: self._active_job['zones']=zone_rectangles(zone)
             self._active_job_at = time.monotonic()
             self._active_job_seen = task_code(self.base,1) in CLEANING and self.base.get('map_id')==snapshot['map_id']
             self.notify()

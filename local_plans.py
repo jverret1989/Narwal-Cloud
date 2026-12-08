@@ -16,7 +16,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .advanced_protocol import MODES, validate_room_preferences
-from .zone_protocol import MIN_SIDE, MAX_SIDE
+from .zone_protocol import MIN_SIDE, MAX_SIDE, zone_rectangles
 from .control_protocol import CleanStartDeferred, clean_start_block
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,17 +51,18 @@ def validate_plan(data):
     confirmed = data.get('zone_schedule_confirmed',False)
     if type(confirmed) is not bool: raise ValueError('Invalid zone schedule confirmation')
     if zone is None:
-        if not rooms or grid is not None or confirmed: raise ValueError('Select rooms or a single zone')
+        if not rooms or grid is not None or confirmed: raise ValueError('Select rooms or zones')
         for key in ('zone','zone_grid','zone_schedule_confirmed'): data.pop(key,None)
     else:
         if rooms or mode!='Vacuum and mop' or data.get('room_preferences') is not None:
-            raise ValueError('Zone plans require a single rectangle and vacuum and mop')
-        if not isinstance(zone,list) or len(zone)!=4 or any(type(v) is not int or abs(v)>100000 for v in zone): raise ValueError('Invalid zone rectangle')
+            raise ValueError('Zone plans require rectangular zones and vacuum and mop')
+        rects=zone_rectangles(zone)
         if not isinstance(grid,list) or len(grid)!=5 or any(type(v) is not int or abs(v)>2**31-1 for v in grid): raise ValueError('Invalid zone map geometry')
-        x0,y0,x1,y1=zone; left,bottom,w,h,rev=grid
-        if not (0<w<=1500 and 0<h<=1500 and rev>0 and left<=x0<x1<left+w and bottom<=y0<y1+1<bottom+h and MIN_SIDE<=x1-x0<=MAX_SIDE and MIN_SIDE<=y1-y0<=MAX_SIDE): raise ValueError('Zone outside supported map or size')
+        left,bottom,w,h,rev=grid
+        for x0,y0,x1,y1 in rects:
+            if not (0<w<=1500 and 0<h<=1500 and rev>0 and left<=x0<x1<left+w and bottom<=y0<y1+1<bottom+h and MIN_SIDE<=x1-x0<=MAX_SIDE and MIN_SIDE<=y1-y0<=MAX_SIDE): raise ValueError('Zone outside supported map or size')
         if data['enabled'] and not confirmed: raise ValueError('Verify this zone manually before enabling automatic cleaning')
-        data.update(zone=list(zone),zone_grid=list(grid),zone_schedule_confirmed=confirmed)
+        data.update(zone=rects[0] if len(rects)==1 else rects,zone_grid=list(grid),zone_schedule_confirmed=confirmed)
     data['room_preferences']=validate_room_preferences(data.get('room_preferences'), rooms, mode)
     days, clock, enabled = data['days'],data['time'],data['enabled']
     if not isinstance(days,list) or any(type(d) is not int or d not in range(7) for d in days) or len(set(days))!=len(days) or type(enabled) is not bool:
@@ -251,6 +252,8 @@ class LocalPlans:
                 snapshot=self.live.map_snapshot
                 unchanged=old and all(old.get(k)==plan.get(k) for k in ('map_id','rooms','zone','zone_grid'))
                 if plan.get('zone') is not None:
+                    if old and not unchanged and plan['zone_schedule_confirmed']:
+                        raise ServiceValidationError('Save changed zones without confirmation, manually test, then confirm again.')
                     if not unchanged and (not snapshot or self.live.map_cached or snapshot['map_id']!=plan['map_id'] or (snapshot.get('vector_map') or {}).get('zone_grid')!=plan['zone_grid']):
                         raise ServiceValidationError('Refresh the current map and draw the zone again.')
                     if plan['enabled'] and not plan['zone_schedule_confirmed']:

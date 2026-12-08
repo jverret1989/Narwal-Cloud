@@ -1,3 +1,11 @@
+## v0.22.1 — Native two-zone cleaning (beta, card v0.17.1)
+
+- Draw a second rectangle outside the first, move/resize either, remove individually, or swap their cleaning order.
+- Save one or two nonoverlapping rectangles in a zone plan; existing flat single-zone records remain compatible.
+- Both zones are validated against the fresh active map and sent together in one native type-4 task. Each rectangle must remain inside one unrestricted room.
+- The first supervised manual run must be verified before scheduling; edits to geometry require renewed confirmation.
+- Verified Flow 2 native readback: two ordered zone items, matching map geometry, exact 98- and 138-point contours and captured parameters. Outgoing execution has not yet been verified on hardware. Limited to two rectangles and shared vacuum-and-mop settings. No automatic retry of unconfirmed starts.
+
 ## v0.22.0 — Advanced single-zone cleaning (beta, card v0.17.0)
 
 - Draw a rectangular zone, drag inside to move, drag any of its four handles to resize, or drag outside to redraw. Invalid-size or out-of-map edits retain the previous selection. Still limited to one rectangle per native job in Vacuum and mop mode, one unrestricted room, and the existing experimental protocol and robot state guards.

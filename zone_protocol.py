@@ -1,5 +1,5 @@
-"""Experimental single-rectangle start, derived from Flow 2 native readback.
-No clipping or arbitrary polygons: reject anything beyond a single free room.
+"""Experimental one/two-rectangle start, derived from Flow 2 native readback.
+Each rectangle must be within a single unrestricted room.
 """
 from .advanced_protocol import first, blob, MODES
 from .live_protocol import fields, pb_int
@@ -59,12 +59,29 @@ def validate_rectangle(snapshot, rect, expected_grid):
 def encode_point(p):
     return b''.join(pb_int(i,v & ((1<<64)-1)) for i,v in enumerate(p,1) if v)
 
+def zone_rectangles(zone):
+    """Keep legacy flat rectangle; accept a list of one or two rectangles."""
+    if not isinstance(zone,list): raise ValueError('Invalid zone selection')
+    rects=[zone] if len(zone)==4 and all(type(v) is int for v in zone) else zone
+    if not 1<=len(rects)<=2 or any(not isinstance(r,list) or len(r)!=4 or any(type(v) is not int or abs(v)>100000 for v in r) for r in rects):
+        raise ValueError('Select one or two valid rectangles')
+    if len(rects)==2:
+        a,b=rects
+        if a[0]<=b[2] and b[0]<=a[2] and a[1]<=b[3]+1 and b[1]<=a[3]+1:
+            raise ValueError('Zones and their cleaning boundaries must not overlap')
+    return [list(r) for r in rects]
+
+
 def zone_start_payload(snapshot,rect,expected_grid,mode,fan,humidity,passes):
-    validate_rectangle(snapshot,rect,expected_grid)
+    rects=zone_rectangles(rect)
+    for r in rects: validate_rectangle(snapshot,r,expected_grid)
     if mode!='Vacuum and mop' or type(fan) is not int or fan not in range(1,6) or type(humidity) is not int or humidity not in range(1,4) or type(passes) is not int or passes not in (1,2):raise ValueError('Unsupported experimental zone preferences')
-    corners,boundary=rectangle_points(rect)
-    zone=pb_int(1,2)+pb_int(2,1)+b''.join(blob(3,encode_point(p)) for p in corners)+b''.join(blob(4,encode_point(p)) for p in boundary)
     # Retain captured auxiliary parameter values. Only known fan/humidity/pass fields vary.
     param=b''.join(pb_int(k,v) for k,v in [(1,4),(2,fan),(3,1),(4,humidity),(7,passes),(8,2),(9,1)])
-    task=pb_int(1,snapshot['map_id'])+blob(2,blob(1,zone)+blob(2,param)+pb_int(3,1))+blob(3,pb_int(1,1))+pb_int(5,4)
+    task=pb_int(1,snapshot['map_id'])
+    for order,r in enumerate(rects,1):
+        corners,boundary=rectangle_points(r)
+        zone=pb_int(1,2)+pb_int(2,order)+b''.join(blob(3,encode_point(p)) for p in corners)+b''.join(blob(4,encode_point(p)) for p in boundary)
+        task+=blob(2,blob(1,zone)+blob(2,param)+pb_int(3,order))
+    task+=blob(3,pb_int(1,1))+pb_int(5,4)
     return blob(1,task)
