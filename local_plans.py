@@ -16,12 +16,13 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .advanced_protocol import MODES, validate_room_preferences
+from .zone_protocol import MIN_SIDE, MAX_SIDE
 from .control_protocol import CleanStartDeferred, clean_start_block
 
 _LOGGER = logging.getLogger(__name__)
 MAX_PLANS = 20
 FIELDS = {'name','map_id','rooms','mode','fan','humidity','passes','days','time','enabled'}
-OPTIONAL_FIELDS = {'room_preferences'}
+OPTIONAL_FIELDS = {'room_preferences','zone','zone_grid','zone_schedule_confirmed'}
 POLICY_DEFAULTS = {'allow_mop_drying':False, 'busy_retry_minutes':0, 'missed_recovery_minutes':0}
 RESULTS = {'attempting','acknowledged','failed_or_unconfirmed','skipped_overlap','skipped_busy','waiting_busy','expired_busy','waiting_connection','expired_connection','cancelled_pending'}
 ID_RE = re.compile(r'[0-9a-f]{32}\Z')
@@ -38,7 +39,7 @@ def validate_plan(data):
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60 or any(ord(c)<32 for c in name):
         raise ValueError('Enter a name (1–60 characters)')
     mid, rooms = data['map_id'], data['rooms']
-    if type(mid) is not int or not 0 < mid < 2**31 or not isinstance(rooms,list) or not 1 <= len(rooms) <= 250 or any(type(r) is not int or not 0<r<2**31 for r in rooms) or len(set(rooms))!=len(rooms):
+    if type(mid) is not int or not 0 < mid < 2**31 or not isinstance(rooms,list) or not 0 <= len(rooms) <= 250 or any(type(r) is not int or not 0<r<2**31 for r in rooms) or len(set(rooms))!=len(rooms):
         raise ValueError('Select unique rooms on a valid map')
     mode = data['mode']
     if not isinstance(mode,str) or mode not in MODES:
@@ -46,6 +47,21 @@ def validate_plan(data):
     for key, choices in [('fan',range(1,6)),('humidity',range(1,4)),('passes',(1,2))]:
         if type(data[key]) is not int or data[key] not in choices:
             raise ValueError('Invalid cleaning preference')
+    zone, grid = data.get('zone'), data.get('zone_grid')
+    confirmed = data.get('zone_schedule_confirmed',False)
+    if type(confirmed) is not bool: raise ValueError('Invalid zone schedule confirmation')
+    if zone is None:
+        if not rooms or grid is not None or confirmed: raise ValueError('Select rooms or a single zone')
+        for key in ('zone','zone_grid','zone_schedule_confirmed'): data.pop(key,None)
+    else:
+        if rooms or mode!='Vacuum and mop' or data.get('room_preferences') is not None:
+            raise ValueError('Zone plans require a single rectangle and vacuum and mop')
+        if not isinstance(zone,list) or len(zone)!=4 or any(type(v) is not int or abs(v)>100000 for v in zone): raise ValueError('Invalid zone rectangle')
+        if not isinstance(grid,list) or len(grid)!=5 or any(type(v) is not int or abs(v)>2**31-1 for v in grid): raise ValueError('Invalid zone map geometry')
+        x0,y0,x1,y1=zone; left,bottom,w,h,rev=grid
+        if not (0<w<=1500 and 0<h<=1500 and rev>0 and left<=x0<x1<left+w and bottom<=y0<y1+1<bottom+h and MIN_SIDE<=x1-x0<=MAX_SIDE and MIN_SIDE<=y1-y0<=MAX_SIDE): raise ValueError('Zone outside supported map or size')
+        if data['enabled'] and not confirmed: raise ValueError('Verify this zone manually before enabling automatic cleaning')
+        data.update(zone=list(zone),zone_grid=list(grid),zone_schedule_confirmed=confirmed)
     data['room_preferences']=validate_room_preferences(data.get('room_preferences'), rooms, mode)
     days, clock, enabled = data['days'],data['time'],data['enabled']
     if not isinstance(days,list) or any(type(d) is not int or d not in range(7) for d in days) or len(set(days))!=len(days) or type(enabled) is not bool:
@@ -223,6 +239,8 @@ class LocalPlans:
                 if 'allow_mop_drying' not in params['plan']:
                     plan['allow_mop_drying']=old.get('allow_mop_drying',False) if old else True
                 if old is not None:
+                    if old.get('zone') is not None and 'zone' not in params['plan']:
+                        raise ServiceValidationError('Update the card before editing a zone plan.')
                     if old.get('room_preferences') is not None and 'room_preferences' not in params['plan']:
                         raise ServiceValidationError('Update the card before editing individual room preferences.')
                     for k in ('busy_retry_minutes','missed_recovery_minutes'):
@@ -231,8 +249,13 @@ class LocalPlans:
                     raise ServiceValidationError(f'Maximum {MAX_PLANS} cleaning plans.')
                 # Only save new/changed room selections against a current retrieved map.
                 snapshot=self.live.map_snapshot
-                unchanged=old and old['map_id']==plan['map_id'] and old['rooms']==plan['rooms']
-                if not unchanged and (not snapshot or snapshot['map_id']!=plan['map_id'] or not set(plan['rooms']) <= ({int(x) for x in snapshot['rooms']}-{int(x) for x in snapshot['blocked']})):
+                unchanged=old and all(old.get(k)==plan.get(k) for k in ('map_id','rooms','zone','zone_grid'))
+                if plan.get('zone') is not None:
+                    if not unchanged and (not snapshot or self.live.map_cached or snapshot['map_id']!=plan['map_id'] or (snapshot.get('vector_map') or {}).get('zone_grid')!=plan['zone_grid']):
+                        raise ServiceValidationError('Refresh the current map and draw the zone again.')
+                    if plan['enabled'] and not plan['zone_schedule_confirmed']:
+                        raise ServiceValidationError('Verify this zone manually before scheduling.')
+                elif not unchanged and (not snapshot or snapshot['map_id']!=plan['map_id'] or not set(plan['rooms']) <= ({int(x) for x in snapshot['rooms']}-{int(x) for x in snapshot['blocked']})):
                     raise ServiceValidationError('Refresh the current map and select eligible rooms.')
                 pid=pid or uuid.uuid4().hex
                 # Never run automatically in the same minute as creation/editing/enabling.
@@ -250,6 +273,8 @@ class LocalPlans:
                     raise ServiceValidationError('Invalid enable parameters.')
                 old=self._plan(params['id'])
                 if old['time'] is None: raise ServiceValidationError('This is a manual shortcut.')
+                if params['enabled'] and old.get('zone') is not None and not old.get('zone_schedule_confirmed'):
+                    raise ServiceValidationError('Verify this zone manually and confirm in Edit before enabling.')
                 new={**old,'enabled':params['enabled'],'pending_slot':None,'schedule_since':dt_util.now().isoformat()}
                 if old.get('pending_slot'): new['last_result']={'at':dt_util.now().isoformat(),'status':'cancelled_pending'}
                 if due_slot(new,dt_util.now()): new['last_slot']=dt_util.now().strftime('%Y-%m-%dT%H:%M')
@@ -276,7 +301,12 @@ class LocalPlans:
         plan=await self._result(plan,'attempting',slot,scheduled=scheduled)
         self._check()
         try:
-            await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],expected_map_id=plan['map_id'],allow_mop_drying=not scheduled or plan.get('allow_mop_drying',False),room_preferences=plan.get('room_preferences'))
+            kwargs=dict(expected_map_id=plan['map_id'],allow_mop_drying=not scheduled or plan.get('allow_mop_drying',False))
+            if plan.get('zone') is not None:
+                if scheduled and not plan.get('zone_schedule_confirmed'): raise ServiceValidationError('Zone schedule not confirmed')
+                await self.live.async_start_clean(None,plan['mode'],plan['fan'],plan['humidity'],plan['passes'],zone=plan['zone'],expected_grid=plan['zone_grid'],**kwargs)
+            else:
+                await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],room_preferences=plan.get('room_preferences'),**kwargs)
         except CleanStartDeferred:
             if scheduled and slot and self._can_wait(plan,slot,dt_util.now(),'busy'):
                 await self._result(plan,'waiting_busy',slot,scheduled=True,pending=True)

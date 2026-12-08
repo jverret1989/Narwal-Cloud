@@ -196,7 +196,7 @@ class PlanButton(StationButton):
         snapshot = self.live.map_snapshot
         return bool(plan and not plans.stopping and not plans.error and snapshot
                     and snapshot['map_id'] == plan['map_id'] == self.live.base.get('map_id')
-                    and set(plan['rooms']) <= ({int(r) for r in snapshot['rooms']} - {int(r) for r in snapshot['blocked']})
+                    and ((not self.live.map_cached and (snapshot.get('vector_map') or {}).get('zone_grid')==plan['zone_grid']) if plan.get('zone') is not None else set(plan['rooms']) <= ({int(r) for r in snapshot['rooms']} - {int(r) for r in snapshot['blocked']}))
                     and self.live.base_is_fresh() and not self.live.clean_start_block_reason())
 
     async def async_press(self):
