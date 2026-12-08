@@ -124,6 +124,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'active_job':self.live.active_job_info(), 'current_job_room':self.live.current_job_room(),
                 'can_pause_cleaning':self.live.base_is_fresh() and self.live.supports_command('pause') and command_allowed('pause',self.live.base)[0],
                 'can_resume_cleaning':self.live.base_is_fresh() and self.live.supports_command('resume') and command_allowed('resume',self.live.base)[0],
+                'stop_and_dock_supported':self.live.supports_command('dock') and 'dock' in self.live.enabled_commands,
                 'can_stop_cleaning':self.live.base_is_fresh() and self.live.supports_command('stop') and command_allowed('stop',self.live.base)[0],
                 'individual_room_preferences_enabled':self.live.maps_enabled and self.live.controls_enabled and self.live.profile.has_tanks(),
                 'local_plans_enabled':self.live.plans is not None,
@@ -177,6 +178,9 @@ class NarwalCloudVacuum(StateVacuumEntity):
         await self.live.async_start_clean(rooms,expected_map_id=ids[0][0])
 
     async def async_send_command(self,command,params=None,**kwargs):
+        if command == 'stop_and_dock':
+            if params not in (None, {}): raise ServiceValidationError('No parameters expected.')
+            return await self.live.async_control('stop', return_to_dock=True)
         if command == 'resume_cleaning':
             if params not in (None, {}): raise ServiceValidationError('No parameters expected.')
             return await self.live.async_control('resume')

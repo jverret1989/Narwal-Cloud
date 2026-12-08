@@ -26,6 +26,7 @@ from .map_renderer import render, normalized, ACTIVE_TASKS
 from .map_layers import SAVED_MAP_TOPIC, decode_saved_maps
 from .display_map import DISPLAY_TOPIC, decode_display, project
 from .native_trajectory import NativeTrail
+from .map_history import capture_map, prune_maps
 from .zone_protocol import zone_start_payload, zone_rectangles
 from .live_protocol import task_code
 from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, decode_config, encode_setting
@@ -166,6 +167,7 @@ class LiveStatus:
         self.saved_maps_last_attempt = 0.0
         self.saved_maps_active_id = None
         self.history = HistoryTracker()
+        self._history_map_pending = None
         from .native_history import NativeHistory
         self.native_history = NativeHistory(self) if self.history_enabled else None
         from .automation_events import AutomationEvents
@@ -214,6 +216,9 @@ class LiveStatus:
             data = await self.history_store.async_load()
             if isinstance(data, dict) and isinstance(data.get('records'), list):
                 self.history = HistoryTracker(data['records'])
+                prune_maps(self.history.records, self.map_cache)
+                if not self.map_cache:
+                    await self.history_store.async_save({'records':self.history.records})
 
         if self.native_history:
             await self.native_history.load()
@@ -276,6 +281,11 @@ class LiveStatus:
         # Do not interpret a previous task's working telemetry as a new session.
         working = self.working if self.work_at and time.monotonic()-self.work_at<=WORK_MAX_AGE else {}
         if self.history.observe(self.base, working, datetime.now(timezone.utc)):
+            last = self.history.records[-1]
+            if self.map_cache and self._history_map_pending and self._history_map_pending[0] == last['started_at']:
+                last['map_archive'] = self._history_map_pending[1]
+            self._history_map_pending = None
+            prune_maps(self.history.records, self.map_cache)
             self.history_store.async_delay_save(lambda: {'records':self.history.records}, 2)
             if self.native_history:self.native_history.request_after_clean()
 
@@ -622,6 +632,13 @@ class LiveStatus:
     def _store_base(self, data):
         if self.base and any(self.base.get('robot_task_status_fields', {}).get(key) != data.get('robot_task_status_fields', {}).get(key) for key in ('1','12')):
             self.working, self.work_at = {}, 0.0
+        if (self.history_enabled and self.map_cache and self.history.active and self.base_is_fresh()
+                and not self.map_cached and self.map_snapshot and self.base.get('map_id') == self.map_snapshot['map_id']
+                and task_code(self.base, 1) in (*ACTIVE_TASKS, 10)
+                and (task_code(data, 1) not in (*ACTIVE_TASKS, 10) or data.get('map_id') != self.base.get('map_id'))):
+            archive = capture_map(self.map_snapshot, self.display_grid, self.native_trail.points, self.native_trail.recovered)
+            if archive:
+                self._history_map_pending = (self.history.active['started_at'], archive)
         if (data.get("map_id") != (self.base or {}).get("map_id") or
                 (task_code(data,1) in (*ACTIVE_TASKS,10)) != (task_code(self.base,1) in (*ACTIVE_TASKS,10))):
             self.map_trail = []
@@ -788,7 +805,9 @@ class LiveStatus:
                     and self.base_is_fresh() and command_allowed(command, self.base)[0])
 
     @single_flight(action_key)
-    async def async_control(self, command, value=None):
+    async def async_control(self, command, value=None, *, return_to_dock=False):
+        if return_to_dock and (command != "stop" or not self.supports_command("dock") or "dock" not in self.enabled_commands):
+            raise ServiceValidationError("Stop and dock is unavailable on this robot.")
         if command not in self.enabled_commands or not self.supports_command(command):
             raise ServiceValidationError('This Narwal control is not enabled or is explicitly unsupported.')
         try:
@@ -830,6 +849,9 @@ class LiveStatus:
                     after = await self._exchange(REQUEST)
                 except HomeAssistantError:
                     self.last_error = 'Command acknowledged; status refresh failed'
+            if return_to_dock:
+                await self._dock_after_stop(after)
+                return
             if command in PREFERENCE_COMMANDS:
                 # Never set an optimistic value: require a successful readback.
                 verified = bool(after and after.get('result_code') == 1 and
@@ -838,6 +860,51 @@ class LiveStatus:
                 self.notify()
                 if not verified:
                     raise HomeAssistantError('Narwal acknowledged the preference but its new value was not verified. Check the app before retrying.')
+            self.notify()
+
+    async def _dock_after_stop(self, after):
+        """Called under the control lock after acknowledged force_end.
+
+        Never recall a robot still cleaning or send a second stop/recall.
+        """
+        self.control_last_result = {'command': 'stop_and_dock', 'outcome': 'stop_acknowledged'}
+        try:
+            for attempt in range(3):
+                if not self.ready or self.stop_event.is_set():
+                    break
+                base = (after or {}).get('base_status') if (after or {}).get('result_code') == 1 else None
+                if base:
+                    task = task_code(base, 1)
+                    if base.get('station_contact_code') in (2, 3) or task in (8, 10) or (task == 14 and task_code(base, 12) in (1, 2)):
+                        self.control_last_result['outcome'] = 'already_docked_or_returning'
+                        return
+                    if task == 1 and task_code(base, 2) != 1 and command_allowed('dock', base)[0]:
+                        if not self.supports_command('dock') or base.get('parallel_task_unknown') or any(t != 1 for t in base.get('parallel_tasks', [])):
+                            break
+                        self.control_last_result['outcome'] = 'dock_pending'
+                        reply = await self._exchange(COMMANDS['dock'], command_payload('dock'))
+                        self.control_last_result.update(reply)
+                        if reply.get('result_code') != 1:
+                            self.control_last_result['outcome'] = 'dock_rejected'
+                            raise HomeAssistantError('Cleaning stopped, but Narwal rejected docking. Check the robot.')
+                        self.control_last_result['outcome'] = 'dock_acknowledged'
+                        return
+                    if task not in CLEANING | {1}:
+                        break
+                if attempt < 2:
+                    await asyncio.sleep(2)
+                    after = await self._exchange(REQUEST)
+            self.control_last_result['outcome'] = 'dock_not_sent'
+            raise HomeAssistantError('Stop was acknowledged, but safe docking status could not be confirmed. Check the robot and use Dock if needed.')
+        except HomeAssistantError:
+            if self.control_last_result['outcome'] == 'dock_pending':
+                self.control_last_result['outcome'] = 'dock_unconfirmed'
+                raise HomeAssistantError('Cleaning stopped; docking outcome unknown. Check the robot before retrying.') from None
+            if self.control_last_result['outcome'] == 'stop_acknowledged':
+                self.control_last_result['outcome'] = 'dock_not_sent'
+                raise HomeAssistantError('Cleaning stopped; fresh docking status unavailable. Check the robot.') from None
+            raise
+        finally:
             self.notify()
 
     def _clear_robot_job(self):

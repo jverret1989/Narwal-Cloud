@@ -1,3 +1,11 @@
+## v0.23.0 — Stop & dock, clearer area selector and observed map history (card v0.18.0)
+
+- Card Stop & dock: sends force_end once, then requests docking once only after fresh idle/undocked status. Already returning/docked is a no-op. Reports errors and unknown outcomes; no physical-command retries. Standard HA vacuum.stop still means stop only.
+- Rooms / Zones selector has a filled selected state, icons, accessible pressed state and no beta suffix; zone safety confirmations remain.
+- Live room list distinguishes currently reported room from assigned rooms, not completed rooms.
+- Recent cleaning maps in History: retains up to 3 locally observed native trajectories correlated against the full map. Requires local history and opt-in local map cache. No retrospective cloud map import; maps may be partial; no area coverage or success inference. Map cache off removes these archives on reload.
+- Native cleaned-area coverage, completion markers, cloud historical map retrieval and floor activation remain unverified; not enabled.
+
 ## v0.22.1 — Native two-zone cleaning (beta, card v0.17.1)
 
 - Draw a second rectangle outside the first, move/resize either, remove individually, or swap their cleaning order.
