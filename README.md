@@ -1,3 +1,9 @@
+## v0.26.1 — Polished single-row navigation (card v0.21.1)
+
+- A compact segmented navigation bar replaces the large wrapped buttons. All enabled destinations stay on one row; phone-sized cards keep small icons and labels, wide cards use inline icons and labels. Very narrow cards can scroll the bar horizontally rather than wrapping or shrinking tap targets below 44px.
+- Theme-aware surface, subtle selected-tab outline, accent icon and label, hover/focus states and reduced-motion support. Keyboard focus and horizontal navigation scroll survive live updates.
+- Existing v0.26.0 conditional cleaning metrics and expandable sections remain unchanged. No robot commands, entities, schedules, storage or YAML changes. Restart Home Assistant and refresh the browser; bundled URL: `/narwal-cloud/narwal-cloud-card.js?v=0.26.1`.
+
 ## v0.26.0 — Compact dashboard (card v0.21.0)
 
 - Cleaning metrics appear only during fresh active or paused cleaning; docking, idle, maintenance/drying and stale telemetry no longer occupy a metrics row. Drying status remains in the activity header. Idle Stop is hidden unless the existing status permits stopping.
