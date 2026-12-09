@@ -36,6 +36,23 @@ async def async_setup_entry(hass, entry, async_add_entities):
         from .health_sensor import ConnectionHealthSensor
         async_add_entities([LastCleaningResultSensor(coordinator), ConnectionHealthSensor(coordinator)])
         if coordinator.live.history_enabled:
+            from .automation_sensor import CloudCleaningRecordSensor, RoomPassEndSensor
+            async_add_entities([CloudCleaningRecordSensor(coordinator)])
+            from .automation_evidence import map_revision
+            known_rooms=set()
+            def discover_rooms():
+                m=coordinator.live.map_snapshot or {}
+                if not m.get('map_id') or not map_revision(m):return
+                new=[]
+                for rid,name in m.get('rooms',{}).items():
+                    key=(m['map_id'],rid)
+                    if key in known_rooms:continue
+                    known_rooms.add(key)
+                    new.append(RoomPassEndSensor(coordinator,m['map_id'],rid,name))
+                if new:async_add_entities(new)
+            if coordinator.live.maps_enabled:
+                discover_rooms()
+                entry.async_on_unload(coordinator.live.add_listener(discover_rooms))
             from .history_sensor import HistorySensor, SPECS as HISTORY_SPECS
             async_add_entities([HistorySensor(coordinator, *spec) for spec in HISTORY_SPECS])
     from .model_sensor import ModelSensor

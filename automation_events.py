@@ -23,6 +23,7 @@ class AutomationEvents:
                 'event_type': kind, **data})
 
     def disconnected(self):
+        self.live.automation_evidence.disconnected()
         self.last_at = None
         self.baseline_idle = False
         if self.session:
@@ -55,6 +56,8 @@ class AutomationEvents:
                 self.session = False
                 self.interruption = None
                 self.emit('cleaning_ended', **self.last_result)
+                self.live.automation_evidence.observe_end(self.last_result)
+                if self.live.native_history:self.live.native_history.request_after_clean()
             if task == 1 or (not self.session and station_activity(base)=='Drying mop'):
                 self.baseline_idle = True
             elif task not in CLEANING and task not in (9, 13) and not self.session:

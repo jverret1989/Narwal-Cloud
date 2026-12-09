@@ -36,7 +36,7 @@ def decode_pass_timeline(payload, passes, rooms):
         if first(f,1)!=1:return None
         data=fields(first(f,2,2,b'')); events=data.get(1,[])
         if not 0<len(events)<=512:return None
-        active=None; started={}; ended={}; stamp=0; latest=0
+        active=None; started={}; ended={}; end_events={}; stamp=0; latest=0
         for w,b in events:
             if w!=2:return None
             e=fields(b); ts=first(e,1)
@@ -55,8 +55,8 @@ def decode_pass_timeline(payload, passes, rooms):
                 started[rid]=ordinal;active=(rid,ordinal);latest=rid
             else:
                 if active is None or active!=(rid,ordinal-1):return None
-                ended[rid]=ordinal-1;active=None
+                ended[rid]=ordinal-1;end_events.setdefault(rid,[]).append(ts);active=None
         if not latest:return None
         return {'last_room':latest,'active_room':active[0] if active else None,
-                'last_event_ns':stamp, 'rooms':{str(rid):{'total':passes[rid],'started':started.get(rid,0),'ended':ended.get(rid,0)} for rid in rooms}}
+                'last_event_ns':stamp, 'rooms':{str(rid):{'total':passes[rid],'started':started.get(rid,0),'ended':ended.get(rid,0),'end_events':end_events.get(rid,[])} for rid in rooms}}
     except (ValueError,TypeError,IndexError,OverflowError):return None

@@ -7,14 +7,16 @@ from .const import DOMAIN
 
 SPECS = (
     ('cleaning', 'Cleaning events', ('cleaning_started', 'cleaning_ended', 'cleaning_interruption_requested')),
+    ('record', 'Cloud cleaning record events', ('cleaning_recorded','cleaning_record_error')),
+    ('room', 'Room cleaning pass events', ('room_pass_ended','room_pass_sequence_ended')),
     ('error', 'Robot and dock error events', ('error_reported', 'error_cleared')),
-    ('plan', 'Cleaning plan events', ('plan_result',)),
+    ('plan', 'Cleaning plan events', ('plan_result','plan_execution_result')),
 )
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     if coordinator.live:
-        async_add_entities([NarwalEvent(coordinator, *spec) for spec in SPECS if spec[0] != 'plan' or coordinator.live.plans])
+        async_add_entities([NarwalEvent(coordinator, *spec) for spec in SPECS if (spec[0] != 'plan' or coordinator.live.plans) and (spec[0] != 'record' or coordinator.live.native_history) and (spec[0] != 'room' or (coordinator.live.maps_enabled and coordinator.live.controls_enabled))])
 
 class NarwalEvent(EventEntity):
     _attr_has_entity_name = True

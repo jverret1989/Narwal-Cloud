@@ -1,3 +1,45 @@
+## v0.24.0 — Advanced Home Assistant automations (card v0.19.0)
+
+This release separates command acknowledgments, observed task endings, native pass-end markers and cloud history records. A record or a pass end does **not** verify that cleaning succeeded. No new physical robot commands are introduced; existing cleaning services, schedules and storage remain compatible.
+
+- **Cloud cleaning record events**: `cleaning_recorded` when a new native history record is returned after the first successful sync; `cleaning_record_error` when that record explicitly reports a positive error code. Includes record key, start/end timestamps, raw record status and error code, map ID and ordered room IDs when explicitly encoded by the cloud. No startup history replay. Polling is not instantaneous; history must be enabled. A failed sync does not clear the previous record. `Last cloud cleaning record` is a timestamp sensor.
+- **Room cleaning pass events**: `room_pass_ended` for a newly observed native paired pass end, `room_pass_sequence_ended` for the last configured pass. Requires supported room-mode timeline, map controls and a fresh matching map/current room. Initial timeline establishes a baseline, so already-ended passes are not replayed, including on reconnect/restart. Very short sessions, missing timeline frames, or final pass ends not observed before idle may not yield events. No guessed completion from room transitions. Sensors named `<room> last pass sequence ended` are timestamp entities when history and map controls are enabled. Stored by map ID, map revision and room ID; a changed revision returns unknown until observed again. History is retained locally and shown in the card's History tab; no historical backfill.
+- **Plan execution results**: the existing `plan_result` events and last dispatch status are unchanged. New `plan_execution_result` events and the Plans card track matching native assignment, observed end, interruption requested, mismatch, tracking loss or a matching cloud record. A room plan can be correlated with a new record only when map, ordered room IDs and bounded start/end times match uniquely. No unique robot job ID is available; this is a best-effort match, not proof of success. Zone plans cannot be matched to cloud geometry yet. Disconnect/restart terminates tracking rather than retrying a job. No automatic recovery after an acknowledged command. With history enabled, last execution status and room timestamps persist; otherwise tracking is in-memory.
+- Additional `vacuum.send_command` actions: `run_plan_by_name` with `params: {name: "Kitchen nightly"}` (exact unique name, uses existing guarded plan execution); `refresh_cleaning_history` with empty params (read-only, requires history, rate-limited to one request per minute, runs through existing sync worker). Existing `run_plan` by ID and `clean_rooms` remain preferable for stable automation references.
+
+### Automation examples
+
+Replace `YOUR_ENTRY_ID` with the integration entry ID and the vacuum entity with your own. All events continue to use `narwal_maintenance_event` and include `entry_id`.
+
+```yaml
+alias: Narwal cloud record error
+triggers:
+  - trigger: event
+    event_type: narwal_maintenance_event
+    event_data:
+      entry_id: YOUR_ENTRY_ID
+      event_type: cleaning_record_error
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Narwal cleaning record reported an error
+      message: "Record error code {{ trigger.event.data.error_code }}"
+```
+
+```yaml
+alias: Run kitchen cleaning plan
+actions:
+  - action: vacuum.send_command
+    target:
+      entity_id: vacuum.narwal_cloud
+    data:
+      command: run_plan_by_name
+      params:
+        name: Kitchen nightly
+```
+
+For room-based automations, filter `room_pass_sequence_ended` by `map_id` and `room_id` and treat it as reported pass activity only. Timestamp sensors may be unknown until a new full sequence end is observed. Do not use these events as safety-critical success signals or automatically retry failed/unconfirmed jobs. The status enum for cloud success and final room success remains unverified. Coverage, historical map geometry, camera and native floor switching are deferred.
+
 ## v0.23.1 — Native room pass timeline (card v0.18.1)
 
 - Read-only `info/get_clean_time_line` query for verified custom vacuum-and-mop room assignments (one or two passes). Reports native pass start/end markers alongside room names, not inferred cleaned-area coverage or success. Other modes and unrecognized event sequences fall back to existing assignment labels.

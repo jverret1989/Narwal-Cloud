@@ -33,3 +33,42 @@ class LastCleaningResultSensor(SensorEntity):
     @property
     def extra_state_attributes(self):
         return {k:v for k,v in self._result().items() if k!='outcome'}
+
+from homeassistant.components.sensor import SensorDeviceClass
+from .automation_evidence import stamp
+
+class CloudCleaningRecordSensor(LastCleaningResultSensor):
+    _attr_name='Last cloud cleaning record'
+    _attr_device_class=SensorDeviceClass.TIMESTAMP
+
+    def __init__(self,coordinator):
+        super().__init__(coordinator)
+        self._attr_unique_id=self._attr_unique_id.replace(':last_result',':cloud_record')
+
+    @property
+    def native_value(self):
+        return stamp((self.live.automation_evidence.last_cloud or {}).get('ended_at'))
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.live.automation_evidence.last_cloud or {})
+
+class RoomPassEndSensor(LastCleaningResultSensor):
+    _attr_device_class=SensorDeviceClass.TIMESTAMP
+    _attr_icon='mdi:clock-check-outline'
+
+    def __init__(self,coordinator,map_id,room_id,name):
+        super().__init__(coordinator)
+        self.map_id=map_id;self.room_id=room_id
+        self._attr_unique_id=self._attr_unique_id.replace(':last_result',f':room_pass:{map_id}:{room_id}')
+        self._attr_name=f'{name} last pass sequence ended'
+
+    def _room(self):
+        if (self.live.map_snapshot or {}).get('map_id')!=self.map_id:return {}
+        return self.live.automation_evidence.current_rooms().get(str(self.room_id),{})
+
+    @property
+    def native_value(self):return stamp(self._room().get('at'))
+
+    @property
+    def extra_state_attributes(self):return {**self._room(),'map_id':self.map_id,'room_id':self.room_id,'success_verified':False}

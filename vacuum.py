@@ -178,6 +178,18 @@ class NarwalCloudVacuum(StateVacuumEntity):
         await self.live.async_start_clean(rooms,expected_map_id=ids[0][0])
 
     async def async_send_command(self,command,params=None,**kwargs):
+        if command == 'refresh_cleaning_history':
+            if params not in (None, {}): raise ServiceValidationError('No parameters expected.')
+            if not self.live.native_history: raise ServiceValidationError('Enable cleaning history first.')
+            if not self.live.native_history.request_refresh():
+                raise ServiceValidationError('History was requested recently; try again after 60 seconds.')
+            return
+        if command == 'run_plan_by_name':
+            if not self.live.plans or not isinstance(params,dict) or set(params)!={'name'} or not isinstance(params['name'],str):
+                raise ServiceValidationError('Supply the exact saved plan name.')
+            matches=[p for p in self.live.plans.plans.values() if p['name']==params['name']]
+            if len(matches)!=1:raise ServiceValidationError('Plan name missing or ambiguous; use its ID instead.')
+            return await self.live.plans.command('run_plan',{'id':matches[0]['id']})
         if command == 'stop_and_dock':
             if params not in (None, {}): raise ServiceValidationError('No parameters expected.')
             return await self.live.async_control('stop', return_to_dock=True)

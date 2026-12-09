@@ -173,6 +173,8 @@ class LiveStatus:
         self.native_history = NativeHistory(self) if self.history_enabled else None
         from .automation_events import AutomationEvents
         self.automation_events = AutomationEvents(self)
+        from .automation_evidence import AutomationEvidence
+        self.automation_evidence = AutomationEvidence(self)
         self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
         self.profile = ModelProfile(coordinator.product_id)
         self.capability_flags = {}
@@ -215,6 +217,7 @@ class LiveStatus:
         self._job_context = None
 
     async def async_load_history(self):
+        await self.automation_evidence.load()
         if self.history_store:
             data = await self.history_store.async_load()
             if isinstance(data, dict) and isinstance(data.get('records'), list):
@@ -455,6 +458,8 @@ class LiveStatus:
         if self.task:
             with suppress(asyncio.CancelledError):
                 await self.task
+        if self.automation_evidence.store:
+            await self.automation_evidence.store.async_save(self.automation_evidence.snapshot())
         if self.history_store:
             await self.history_store.async_save({"records":self.history.records})
         if self.map_cache and self.map_png:
@@ -660,7 +665,12 @@ class LiveStatus:
         self.last_message = self.last_base_update
         if self.base_is_fresh():
             self.profile.observe(data)
-            self.automation_events.observe(data, datetime.now(timezone.utc))
+            now = datetime.now(timezone.utc)
+            self.automation_events.observe(data, now)
+            self.automation_evidence.tick(now)
+            tracked=self.automation_evidence.pending
+            if tracked and tracked['status']=='assignment_observed' and data.get('map_id') and data['map_id']!=tracked['map_id']:
+                self.automation_evidence.finish_plan('assignment_mismatch')
         self._history_observe()
         self.notify()
 
@@ -961,6 +971,7 @@ class LiveStatus:
                         if (job and snapshot and job['map_id'] == context[0] == snapshot['map_id']
                                 and all(r in snapshot['rooms'] for r in job['rooms'])):
                             self._robot_job = job
+                            self.automation_evidence.observe_assignment(job)
                             self._room_pass_timeline = None
                             next_attempt = now + 30
                             passes = task_passes(raw)
@@ -973,6 +984,7 @@ class LiveStatus:
                                     if epoch == self._job_epoch and context == self._job_context and self.base_is_fresh():
                                         self._room_pass_timeline = progress
                                         self._room_pass_at = time.monotonic()
+                                        self.automation_evidence.observe_timeline(epoch, job, progress)
                                 except (HomeAssistantError, ValueError, TypeError, OverflowError, IndexError):
                                     pass
                         else:

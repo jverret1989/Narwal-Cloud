@@ -215,7 +215,7 @@ class LocalPlans:
         self.buttons_sync_pending = retry
 
     def attributes(self):
-        return [dict(p) for p in self.plans.values()]
+        return [dict(p, last_execution=self.live.automation_evidence.plans.get(p['id'])) for p in self.plans.values()]
 
     def _plan(self, pid):
         if not isinstance(pid,str) or pid not in self.plans:
@@ -302,6 +302,7 @@ class LocalPlans:
     async def _attempt(self, plan, slot=None, *, scheduled=False):
         self._check()
         plan=await self._result(plan,'attempting',slot,scheduled=scheduled)
+        requested_at=dt_util.utcnow()
         self._check()
         try:
             kwargs=dict(expected_map_id=plan['map_id'],allow_mop_drying=not scheduled or plan.get('allow_mop_drying',False))
@@ -319,6 +320,7 @@ class LocalPlans:
         except HomeAssistantError:
             await self._result(plan,'failed_or_unconfirmed',scheduled=scheduled)
             raise
+        self.live.automation_evidence.plan_acknowledged(plan,scheduled,requested_at)
         await self._result(plan,'acknowledged',scheduled=scheduled)
 
     @staticmethod

@@ -5,6 +5,7 @@ from contextlib import suppress
 from datetime import datetime, date, timezone
 import hashlib
 import math
+import time
 from homeassistant.helpers.storage import Store
 from .cloud import CloudError
 from .const import DOMAIN
@@ -49,11 +50,25 @@ def parse_records(raw):
                 rid, name = info.get('room_id'), info.get('custom_name')
                 if type(rid) in (str,int) and isinstance(name,str) and name.strip():
                     names[str(rid)] = name.strip()[:80]
-        rooms = [names.get(str(x), f'Room {x}') for x in order[:30] if type(x) is int and 0 < x < 100000] if isinstance(order,list) else []
+        task = r.get('clean_task', ext.get('clean_task'))
+        task = task if isinstance(task,dict) else {}
+        items=task.get('items')
+        room_ids=None
+        if isinstance(items,list) and 0<len(items)<=250:
+            ordered=[]
+            for item in items:
+                zone=item.get('zone') if isinstance(item,dict) else None
+                if not isinstance(zone,dict) or zone.get('zone_type')!=1 or not integer(zone.get('zone_id')) or not integer(item.get('order')):
+                    ordered=[];break
+                ordered.append((item['order'],zone['zone_id']))
+            if ordered and len({o for o,_ in ordered})==len(ordered) and len({i for _,i in ordered})==len(ordered):room_ids=[i for _,i in sorted(ordered)]
+        map_id=integer(task.get('map_id'))
+        if map_id is None:map_id=integer(r.get('map_id'))
+        rooms = [names.get(str(x), f'Room {x}') for x in room_ids[:30]] if room_ids else []
         rows[key] = {'key':key,'started_at':start,'ended_at':end,'area_m2':number(r.get('area')),
                      'elapsed_seconds':number(r.get('duration')),'wall_seconds':round((datetime.fromisoformat(end)-datetime.fromisoformat(start)).total_seconds()),
                      'record_status':integer(r.get('record_status')), 'error_code':integer(r.get('error_code')),
-                     'rooms':rooms}
+                     'rooms':rooms if room_ids is not None else [],'map_id':map_id,'room_ids':room_ids}
     if raw and not rows:
         raise CloudError('History records','no_valid_records')
     return list(rows.values())
@@ -81,7 +96,7 @@ class NativeHistory:
         self.live=live
         self.store=Store(live.hass,1,f'{DOMAIN}.{live.entry.entry_id}.native_history')
         self.records=[];self.stats=None;self.records_at=None;self.stats_at=None
-        self.records_error=None;self.stats_error=None;self.task=None;self.wake=asyncio.Event()
+        self.records_error=None;self.stats_error=None;self.task=None;self.wake=asyncio.Event();self.manual_refresh=False;self.last_sync=0.0
     async def load(self):
         try: data=await self.store.async_load()
         except (OSError,ValueError):return
@@ -92,6 +107,11 @@ class NativeHistory:
     def snapshot(self):
         return {'records':self.records,'stats':self.stats,'records_at':self.records_at,'stats_at':self.stats_at}
     def request_after_clean(self):self.wake.set()
+    def request_refresh(self):
+        if time.monotonic()-self.last_sync>=60:
+            self.manual_refresh=True;self.wake.set()
+            return True
+        return False
     def start(self):
         self.task=self.live.entry.async_create_background_task(self.live.hass,self.run(),'narwal native history sync')
     async def stop(self):
@@ -105,9 +125,11 @@ class NativeHistory:
             try:
                 await asyncio.wait_for(self.wake.wait(),timeout=900)
                 # Allow the cloud time to finalize the record; no extra robot commands.
-                await asyncio.sleep(60)
+                if not self.manual_refresh:await asyncio.sleep(60)
+                self.manual_refresh=False
             except TimeoutError:pass
     async def sync(self):
+        self.last_sync=time.monotonic()
         c=self.live.coordinator
         changed=False
         for kind,func,parser in [('records',c.client.history_records,parse_records),('stats',c.client.history_statistics,parse_statistics)]:
@@ -120,6 +142,7 @@ class NativeHistory:
             if kind=='records':
                 merged={r['key']:r for r in self.records};merged.update({r['key']:r for r in result})
                 self.records=sorted(merged.values(),key=lambda r:r['ended_at'])[-MAX_RECORDS:]
+                self.live.automation_evidence.cloud_records(result)
             else:self.stats=result
             setattr(self,kind+'_at',datetime.now(timezone.utc).isoformat());setattr(self,kind+'_error',None);changed=True
         if changed:
