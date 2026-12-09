@@ -1,3 +1,10 @@
+## v0.26.0 — Compact dashboard (card v0.21.0)
+
+- Cleaning metrics appear only during fresh active or paused cleaning; docking, idle, maintenance/drying and stale telemetry no longer occupy a metrics row. Drying status remains in the activity header. Idle Stop is hidden unless the existing status permits stopping.
+- Navigation moves above tab content, with one row on sufficiently wide cards and up to three buttons per row on narrower cards.
+- History retains totals and the period chart up front. Latest record, room activity, recent maps and task records are independent expandable sections with summaries, animated chevrons and smooth expansion/collapse. Settings groups are also expandable. Sections start collapsed and keep their state across tab switches and live updates within the card instance. Reduced-motion preference disables transitions.
+- No backend robot commands, entity IDs, storage or card YAML changed. Restart Home Assistant and hard-refresh the browser after upgrading. Bundled URL: `/narwal-cloud/narwal-cloud-card.js?v=0.26.0`.
+
 ## v0.25.0 — Reliability and optimization (card v0.20.0)
 
 - MQTT: fail fast on rejected connection or required subscription instead of waiting for the full setup timeout. Retry with bounded jitter (maximum 15 minutes), retain the last sanitized setup error, and attempt one read-only connection rebuild after sustained silence even if no initial status was received. A valid new base status resets silent recovery eligibility. Retained MQTT messages are ignored because they may predate the current session. No physical action is retried or replayed, and command correlation and existing freshness gates are unchanged.
