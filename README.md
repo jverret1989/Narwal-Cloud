@@ -1,3 +1,10 @@
+## v0.23.1 — Native room pass timeline (card v0.18.1)
+
+- Read-only `info/get_clean_time_line` query for verified custom vacuum-and-mop room assignments (one or two passes). Reports native pass start/end markers alongside room names, not inferred cleaned-area coverage or success. Other modes and unrecognized event sequences fall back to existing assignment labels.
+- Poll with the existing current-task readback; require matching map/job context, a fresh timeline and independently reported current room. Clear across reconnects or task/map boundaries. Timeline query failure does not remove the room assignment. No new physical commands.
+- Validated against the 30-minute scheduled Flow 2 capture: first room two passes ended, second room one ended and second started, third room not started. Live Home Assistant operation not yet tested.
+- Coverage update arrays decoded, but their flags can clear as well as set. Do not interpret them as cumulative cleaned area. Native historical detail requests rejected (API 400); only latest record metadata returned. Saved-map capture contained one floor; floor activation not verified. These features remain pending.
+
 ## v0.23.0 — Stop & dock, clearer area selector and observed map history (card v0.18.0)
 
 - Card Stop & dock: sends force_end once, then requests docking once only after fresh idle/undocked status. Already returning/docked is a no-op. Reports errors and unknown outcomes; no physical-command retries. Standard HA vacuum.stop still means stop only.

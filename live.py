@@ -26,6 +26,7 @@ from .map_renderer import render, normalized, ACTIVE_TASKS
 from .map_layers import SAVED_MAP_TOPIC, decode_saved_maps
 from .display_map import DISPLAY_TOPIC, decode_display, project
 from .native_trajectory import NativeTrail
+from .native_timeline import TIMELINE_TOPIC, task_passes, decode_pass_timeline
 from .map_history import capture_map, prune_maps
 from .zone_protocol import zone_start_payload, zone_rectangles
 from .live_protocol import task_code
@@ -196,7 +197,7 @@ class LiveStatus:
         if self.settings_enabled:
             self.control_responses.update({GET_CONFIG+'/response', SET_CONFIG+'/response'})
         if self.maps_enabled:
-            self.control_responses.update({MAP_TOPIC+'/response', START_TOPIC+'/response', SAVED_MAP_TOPIC+'/response', CURRENT_TASK_TOPIC+'/response'})
+            self.control_responses.update({MAP_TOPIC+'/response', START_TOPIC+'/response', SAVED_MAP_TOPIC+'/response', CURRENT_TASK_TOPIC+'/response', TIMELINE_TOPIC+'/response'})
         if self.resets_enabled:
             self.control_responses.add(RESET_TOPIC+'/response')
         self.control_subscriptions = set()
@@ -208,6 +209,8 @@ class LiveStatus:
         self._active_job_seen = False
         self.current_task_reader = None
         self._robot_job = None
+        self._room_pass_timeline = None
+        self._room_pass_at = 0.0
         self._job_epoch = 0
         self._job_context = None
 
@@ -542,7 +545,7 @@ class LiveStatus:
             expected_topic, expected_corr, future = self.control_pending
             if topic == expected_topic and corr == expected_corr and not future.done():
                 try:
-                    decoded = (payload if topic in (MAP_TOPIC + "/response", SAVED_MAP_TOPIC + "/response", CURRENT_TASK_TOPIC + "/response") else decode_features(payload) if topic == FEATURE_TOPIC + "/response" else decode_config(payload) if topic == GET_CONFIG + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload))
+                    decoded = (payload if topic in (MAP_TOPIC + "/response", SAVED_MAP_TOPIC + "/response", CURRENT_TASK_TOPIC + "/response", TIMELINE_TOPIC + "/response") else decode_features(payload) if topic == FEATURE_TOPIC + "/response" else decode_config(payload) if topic == GET_CONFIG + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload))
                     if topic == RESPONSE and decoded.get("result_code") == 1 and decoded.get("base_status"):
                         self._store_base(decoded["base_status"])
                     future.set_result(decoded)
@@ -790,7 +793,7 @@ class LiveStatus:
             if result.rc != mqtt.MQTT_ERR_SUCCESS:
                 raise HomeAssistantError('Narwal request could not be sent.')
             try:
-                decoded = await asyncio.wait_for(future, 5 if topic == CURRENT_TASK_TOPIC else 30 if topic in (MAP_TOPIC, GET_CONFIG, SAVED_MAP_TOPIC) else 20)
+                decoded = await asyncio.wait_for(future, 5 if topic in (CURRENT_TASK_TOPIC,TIMELINE_TOPIC) else 30 if topic in (MAP_TOPIC, GET_CONFIG, SAVED_MAP_TOPIC) else 20)
             except asyncio.TimeoutError:
                 decoded = None
             if decoded is None:
@@ -911,6 +914,8 @@ class LiveStatus:
         self._job_epoch += 1
         self._job_context = None
         self._robot_job = None
+        self._room_pass_timeline = None
+        self._room_pass_at = 0.0
 
     def _observe_active_job(self, base):
         task = task_code(base, 1)
@@ -956,7 +961,20 @@ class LiveStatus:
                         if (job and snapshot and job['map_id'] == context[0] == snapshot['map_id']
                                 and all(r in snapshot['rooms'] for r in job['rooms'])):
                             self._robot_job = job
+                            self._room_pass_timeline = None
                             next_attempt = now + 30
+                            passes = task_passes(raw)
+                            if (passes and job['rooms'] and TIMELINE_TOPIC+'/response' in self.control_subscriptions
+                                    and not self.control_lock.locked() and self.control_pending is None and self.pending is None):
+                                try:
+                                    async with self.control_lock:
+                                        timeline = await self._exchange(TIMELINE_TOPIC)
+                                    progress = decode_pass_timeline(timeline, passes, job['rooms'])
+                                    if epoch == self._job_epoch and context == self._job_context and self.base_is_fresh():
+                                        self._room_pass_timeline = progress
+                                        self._room_pass_at = time.monotonic()
+                                except (HomeAssistantError, ValueError, TypeError, OverflowError, IndexError):
+                                    pass
                         else:
                             self._robot_job = None
                         self.notify()
@@ -981,6 +999,13 @@ class LiveStatus:
         robot_job = self._robot_job
         if (robot_job and self.base_is_fresh() and task_code(self.base,1) in CLEANING
                 and self.base.get('map_id') == robot_job['map_id']):
+            progress = self._room_pass_timeline
+            # The timeline lacks a unique task ID. Correlate with current assignment,
+            # fresh map and independently reported current room; otherwise omit.
+            if (progress and time.monotonic()-self._room_pass_at <= 45
+                    and -120 <= time.time()-progress['last_event_ns']/1e9 <= 3600
+                    and self.current_job_room() == progress['last_room']):
+                return {**robot_job, 'state': 'observed', 'pass_timeline': progress['rooms']}
             return {**robot_job, 'state': 'observed'}
         job = self._active_job
         if not job or not self.base_is_fresh() or self.base.get('map_id')!=job['map_id']:
