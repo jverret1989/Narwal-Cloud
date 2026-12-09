@@ -12,6 +12,7 @@ from typing import Any
 import aiohttp
 
 from .const import CONSUMABLES_PATH, DEVICES_PATH, LOGIN_PATH, REGIONS
+from .reliability import transient_cloud_error
 
 
 class CloudError(Exception):
@@ -101,6 +102,11 @@ class CloudClient:
         self.last_auth_at = None
         self.auth_failures = 0
         self.auth_state = "Not authenticated"
+        self.read_retries = 0
+        self.request_failures = 0
+        self.last_request_error = None
+        self._auth_retry_after = 0.0
+        self._auth_error_code = "unknown"
 
     async def _request(self, host: str, path: str, stage: str, *, payload: dict | None = None, authenticated: bool = False, query: dict | None = None) -> Any:
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
@@ -129,6 +135,8 @@ class CloudClient:
         async with self._login_lock:
             if self.auth_generation != expected_generation and self.token:
                 return
+            if asyncio.get_running_loop().time() < self._auth_retry_after:
+                raise CloudError("Login cooldown", self._auth_error_code)
             self.auth_state = "Authenticating"
             try:
                 result = await self._request(f"{self.region}-{self.login_host}.narwaltech.com", LOGIN_PATH, "Login", payload={"email": self.email, "password": self.password})
@@ -142,10 +150,13 @@ class CloudClient:
                     self.user_uuid = account_uuid(result, token)
                 except ProbeError:
                     self.user_uuid = None
-            except CloudError:
+            except CloudError as err:
+                self._auth_error_code = err.code
+                self._auth_retry_after = asyncio.get_running_loop().time() + (60 if err.code == 429 else 5)
                 self.auth_failures += 1
                 self.auth_state = "Refresh failed"
                 raise
+            self._auth_retry_after = 0.0
             self.auth_generation += 1
             self.last_auth_at = datetime.now(timezone.utc).isoformat()
             self.auth_state = "Authenticated"
@@ -163,19 +174,35 @@ class CloudClient:
             await self.login(expected_generation=generation)
             return await self._request(host, path, stage, payload=payload, authenticated=True, query=query)
 
+    async def _read(self, path, stage, payload=None, *, query=None):
+        """Retry a transient failure once, only for explicitly read-only endpoints."""
+        for attempt in range(2):
+            try:
+                result = await self._app(path, stage, payload, query=query)
+            except CloudError as err:
+                self.request_failures += 1
+                self.last_request_error = str(err)
+                if attempt or not transient_cloud_error(err.code):
+                    raise
+                self.read_retries += 1
+                await asyncio.sleep(5 if self.auth_state == "Refresh failed" else 2)
+            else:
+                self.last_request_error = None
+                return result
+
     async def devices(self) -> list[dict]:
-        result = await self._app(DEVICES_PATH, "Device discovery")
+        result = await self._read(DEVICES_PATH, "Device discovery")
         if not isinstance(result, dict):
             raise CloudError("Device discovery", "unexpected_format")
         devices = result.get("deviceInfoList") or []
         return [d for d in devices if isinstance(d, dict) and d.get("deviceId") and d.get("productId")]
 
     async def consumables(self, device_id: str, product_id: str) -> dict[str, Consumable]:
-        result = await self._app(CONSUMABLES_PATH, "Consumables", {"deviceId": device_id, "productId": product_id})
+        result = await self._read(CONSUMABLES_PATH, "Consumables", {"deviceId": device_id, "productId": product_id})
         return parse_consumables(result)
 
     async def history_records(self, device_id, product_id):
-        return await self._app('/sweeper-map-scheme-app-server/v2/work_record/all', 'History records', query={'deviceId':device_id,'productId':product_id,'pageNum':1,'pageSize':10})
+        return await self._read('/sweeper-map-scheme-app-server/v2/work_record/all', 'History records', query={'deviceId':device_id,'productId':product_id,'pageNum':1,'pageSize':10})
 
     async def history_statistics(self, device_id, product_id):
-        return await self._app('/clean-record-statistics-server/v2/robot-journey/getAllData', 'History statistics', query={'deviceId':device_id,'productId':product_id})
+        return await self._read('/clean-record-statistics-server/v2/robot-journey/getAllData', 'History statistics', query={'deviceId':device_id,'productId':product_id})

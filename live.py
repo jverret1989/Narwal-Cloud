@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import random
 import ssl
 import time
 import uuid
@@ -22,6 +23,7 @@ from .history_tracker import HistoryTracker
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
 from .polling import polling_policy, poll_due
+from .reliability import reconnect_delay, recover_silent_connection
 from .map_renderer import render, normalized, ACTIVE_TASKS
 from .map_layers import SAVED_MAP_TOPIC, decode_saved_maps
 from .display_map import DISPLAY_TOPIC, decode_display, project
@@ -98,6 +100,13 @@ class LiveStatus:
         self._actions_in_flight = set()
         self.connected = False
         self.ready = False
+        self.setup_failed = False
+        self.connection_failures = 0
+        self.disconnects = 0
+        self.subscription_failures = 0
+        self.rejected_retained_messages = 0
+        self._trail_projection = None
+        self._base_value_cache = None
         self.connection_state = 'Starting'
         self.last_error = None
         self.last_message = None
@@ -489,7 +498,11 @@ class LiveStatus:
     def _connection(self, client, success, auth_failure):
         if client is not self.client or self.stop_event.is_set():
             return
+        if not success and self.connected:
+            self.disconnects += 1
         self.connected = success
+        self.setup_failed = not success
+        self.working, self.work_at = {}, 0.0
         self._active_job = None  # Task identity cannot be confirmed across a reconnect.
         self._clear_robot_job()
         self.connected_at = None
@@ -516,6 +529,8 @@ class LiveStatus:
     def _subscribed(self, client, topic, success):
         if client is not self.client or not self.connected:
             return
+        if not success:
+            self.subscription_failures += 1
         if topic == DISPLAY_TOPIC:
             self.display_subscribed = success
             return
@@ -529,6 +544,7 @@ class LiveStatus:
             self.subscriptions.add(topic)
         else:
             self.last_error = 'MQTT subscription rejected'
+            self.setup_failed = True
             self.connected = False
             self.changed.set()
             return
@@ -630,8 +646,16 @@ class LiveStatus:
         native = self.native_trail.points
         if not fresh and not native:
             return None
-        trail = ([project(p,self.display_grid,self.map_snapshot.get('vector_map')) for p in native]
-                 if native else self.display_trail)
+        if native:
+            vector = self.map_snapshot.get('vector_map')
+            cached = self._trail_projection
+            if cached is None or cached[0] is not native or cached[1] is not self.display_grid or cached[2] is not vector:
+                cached = (native, self.display_grid, vector, [project(p,self.display_grid,vector) for p in native])
+                self._trail_projection = cached
+            trail = cached[3]
+        else:
+            self._trail_projection = None
+            trail = self.display_trail
         return {'position':self.display_position if fresh else None, 'trail':trail,
                 'room':self.display_room if fresh else None,
                 'trajectory_source':'native' if native else 'observed',
@@ -709,6 +733,10 @@ class LiveStatus:
                 if len(msg.payload) > (2_000_000 if topic == MAP_TOPIC+"/response" else 65536):
                     return
                 if topic in (*TOPICS, RESPONSE, *self.control_responses) or (self.map_auto and topic==DISPLAY_TOPIC):
+                    # Retained pushes may predate this MQTT session; never use them as fresh evidence.
+                    if msg.retain:
+                        self._dispatch(self._retained_message, c)
+                        return
                     corr = getattr(msg.properties,'CorrelationData',None)
                     self._dispatch(self._message,c,topic,bytes(msg.payload),bytes(corr) if corr is not None else None)
         def on_disconnect(c, userdata, flags, reason, props):
@@ -719,9 +747,15 @@ class LiveStatus:
         client.on_disconnect = on_disconnect
         return client
 
+    def _retained_message(self, client):
+        if client is self.client:
+            self.rejected_retained_messages += 1
+
     @staticmethod
     def _open(client, broker):
-        client.connect(broker,8883,keepalive=30)
+        result = client.connect(broker,8883,keepalive=30)
+        if result != mqtt.MQTT_ERR_SUCCESS:
+            raise ConnectionError("MQTT socket setup failed")
         client.loop_start()
 
     @staticmethod
@@ -761,6 +795,10 @@ class LiveStatus:
                 'average_status_response_ms': self.average_status_rtt_ms,
                 'connection_uptime_seconds': int(max(0, now-self.connected_at)) if self.connected_at is not None and self.ready else None,
                 'reconnect_attempts': self.reconnects, 'silent_recoveries': self.silent_recoveries,
+                'connection_failures': self.connection_failures, 'disconnects': self.disconnects, 'subscription_failures': self.subscription_failures,
+                'retained_messages_ignored': self.rejected_retained_messages,
+                'base_age_seconds': int(max(0, now-self.base_at)) if self.base_at else None,
+                'cloud_read_retries': self.cloud.read_retries,
                 'status_requests': self.status_requests, 'failed_status_requests': self.status_failures,
                 'consecutive_status_failures': self.consecutive_status_failures,
                 'polling_mode': mode, 'poll_interval_seconds': interval if self.ready else None,
@@ -1277,6 +1315,7 @@ class LiveStatus:
                 client = await self.hass.async_add_executor_job(self._make_client, self.cloud.user_uuid, self.cloud.token)
                 self.client = client
                 self.connected = self.ready = False
+                self.setup_failed = False
                 self._active_job = None
                 self._clear_robot_job()
                 self.pending = None
@@ -1284,8 +1323,10 @@ class LiveStatus:
                 self.working, self.work_at = {}, 0.0
                 await self.hass.async_add_executor_job(self._open,client,BROKERS[self.cloud.region])
                 deadline = time.monotonic()+20
-                while not self.ready and not self.stop_event.is_set() and time.monotonic()<deadline:
+                while not self.ready and not self.setup_failed and not self.stop_event.is_set() and time.monotonic()<deadline:
                     await self._wait(1)
+                if self.stop_event.is_set():
+                    break
                 if not self.ready:
                     raise ConnectionError('MQTT setup incomplete')
                 connected_at = time.monotonic()
@@ -1302,9 +1343,7 @@ class LiveStatus:
                         self.notify()
                     # A silent broker is different from an asleep robot. Rebuild once
                     # after sustained silence, then keep backing off until valid data arrives.
-                    if (self.consecutive_status_failures >= 3 and self.base_at
-                            and now-self.base_at > BASE_MAX_AGE
-                            and not self.silent_recovery_attempted and not self.control_lock.locked()):
+                    if recover_silent_connection(self.consecutive_status_failures, self.base_at, connected_at, now, BASE_MAX_AGE, self.silent_recovery_attempted, self.control_lock.locked()):
                         self.silent_recovery_attempted = True
                         self.silent_recoveries += 1
                         self.last_error = 'Attempting recovery after prolonged status silence'
@@ -1319,7 +1358,9 @@ class LiveStatus:
             except asyncio.CancelledError:
                 raise
             except Exception as err:
-                self.last_error = f'MQTT setup/connection: {type(err).__name__}'
+                self.connection_failures += 1
+                if not self.setup_failed or not self.last_error:
+                    self.last_error = f'MQTT setup/connection: {type(err).__name__}'
                 _LOGGER.debug('Narwal MQTT connection failed (%s)',type(err).__name__)
             finally:
                 self.client = None
@@ -1330,7 +1371,12 @@ class LiveStatus:
                 self.connection_state = 'Disconnected'
                 self.connected_at = None
                 self.base_confirmed = False
+                self.working, self.work_at = {}, 0.0
+                self.native_trail.clear()
+                self._trail_projection = None
                 self.automation_events.disconnected()
+                if self.history.active:
+                    self.history.active["partial"] = True
                 self._cancel_control()
                 if client is not None:
                     try:
@@ -1341,10 +1387,11 @@ class LiveStatus:
             if not self.stop_event.is_set():
                 self.reconnects += 1
                 self.connection_state = 'Retrying'
-                self.retry_at = time.monotonic()+backoff
+                delay = reconnect_delay(backoff, random.random())
+                self.retry_at = time.monotonic()+delay
                 self.notify()
                 with suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(self.stop_event.wait(),backoff)
+                    await asyncio.wait_for(self.stop_event.wait(),delay)
                 backoff = min(backoff*2,900)
 
     def base_is_fresh(self):
@@ -1360,7 +1407,16 @@ class LiveStatus:
                   'last_status_update':self.last_base_update,
                   'mqtt_reconnects':self.reconnects}
         if cached:
-            result.update(base_values(self.base))
+            if self._base_value_cache is None or self._base_value_cache[0] is not self.base:
+                self._base_value_cache = (self.base, base_values(self.base))
+            result.update(self._base_value_cache[1])
+            # Cached battery and consumable/tank readings remain useful, but
+            # activity and charging/contact/error transitions need live evidence.
+            if not fresh:
+                for key in ('activity','station_activity','charging_status','station_contact','reported_error_codes'):
+                    result.pop(key, None)
+        else:
+            self._base_value_cache = None
         if self.history_enabled:
             result.update(self.history.values())
         # Do not use cached activity to fabricate live timer values. When the

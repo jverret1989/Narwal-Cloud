@@ -11,7 +11,7 @@ class ConnectionHealthSensor(SensorEntity):
     _attr_name = 'Connection health'
     _attr_icon = 'mdi:heart-pulse'
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _unrecorded_attributes = frozenset({'connection_uptime_seconds', 'next_poll_in_seconds', 'retry_in_seconds', 'status_request_pending', 'command_channel_busy', 'status_requests', 'last_status_response_ms', 'average_status_response_ms', 'last_successful_status', 'map_renders', 'map_render_cache_hits'})
+    _unrecorded_attributes = frozenset({'connection_uptime_seconds', 'next_poll_in_seconds', 'retry_in_seconds', 'status_request_pending', 'command_channel_busy', 'status_requests', 'last_status_response_ms', 'average_status_response_ms', 'last_successful_status', 'map_renders', 'map_render_cache_hits', 'base_age_seconds'})
 
     def __init__(self, coordinator):
         self.live = coordinator.live

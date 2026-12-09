@@ -116,7 +116,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'drying_progress':v.get('drying_progress'), 'drying_remaining':v.get('drying_remaining'),
                 'charging_status':v.get('charging_status'), 'drying_total':v.get('drying_total'), 'drying_elapsed':v.get('drying_elapsed'),
                 'station_contact':v.get('station_contact'), 'clean_water_tank':v.get('clean_water_tank'), 'dirty_water_tank':v.get('dirty_water_tank'),
-                'data_freshness':v.get('data_freshness'), 'clean_start_block_reason':self.live.clean_start_block_reason(), 'maps_enabled':self.live.maps_enabled,
+                'mqtt_connection':v.get('mqtt_connection'), 'data_freshness':v.get('data_freshness'), 'clean_start_block_reason':self.live.clean_start_block_reason(), 'maps_enabled':self.live.maps_enabled,
                 'station_controls_enabled':self.live.station_controls_enabled,
                 'preferences_enabled':self.live.preferences_enabled,
                 'settings_enabled':self.live.settings_enabled, 'settings_entities':self._settings_entities(),
