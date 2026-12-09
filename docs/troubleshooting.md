@@ -1,0 +1,37 @@
+# Troubleshooting & reporting issues
+
+[← Project overview](../README.md)
+
+| Symptom | What to check |
+| --- | --- |
+| Cannot find integration | Confirm HACS custom repository category is Integration, downloaded successfully, and HA restarted. |
+| Login failed / no devices | Check official app account, region, internet access and login endpoint (`idass`, then `app`). Avoid repeated login attempts. |
+| No Cloud vacuum entity | Enable live MQTT and experimental vacuum controls; check that the entity is not disabled. Other models/regions may not report supported status. |
+| Card not in picker / custom element missing | Restart HA and hard-refresh the browser. Remove duplicate old standalone card resources if present. |
+| No map | Enable map controls, select correct Cloud vacuum/map entities, refresh while idle and check fresh MQTT status. Unsupported map formats may not render. |
+| Missing Dock, Parts, History, Settings or Plans tab | Enable the relevant options, wait for entities, and auto-fill the visual card editor again. Features depend on detected model support. |
+| Rooms named Room 1, etc. | Refresh the map, confirm names in the app and optionally set room-name overrides using the actual map/room IDs. |
+| Zones unavailable | Verify active vector grid, map match, reported mop/tank capability and fresh readiness. Saved-floor previews cannot start cleaning. |
+| Start or maintenance control disabled | Check connection freshness, robot idle/docked status, tanks, map and current task. Do not bypass readiness checks. |
+| Command timed out | Outcome may be unknown. Check the robot and official app before retrying. |
+| Cached or unavailable entities | Check HA internet connectivity and Connection health/data freshness sensors. Allow bounded reconnect attempts; inspect logs if persistent. |
+| Settings missing or disabled | Refresh configuration while idle/docked; only supported, reported settings are writable. |
+| History empty | Enable history, allow cloud sync or observe a session; room pass history needs a supported fresh timeline. Recent maps also need disk cache. |
+| Schedule did not run | Confirm HA was running, plan enabled, correct local time/day and valid map/rooms. Inspect last dispatch/execution results and recovery options. |
+| Watchman missing button warnings | Use card editor's Remove saved action button references, then Save; intentional manual overrides need separate review. |
+
+## Download diagnostics
+
+Open **Settings → Devices & services → Narwal – Cloud**, then use the integration entry's menu to download diagnostics (menu location can vary with HA version). Diagnostics include connection/polling health, model/product information, recognized capabilities and consumable information. Credentials, device identifiers and room overrides are intentionally redacted or omitted in the diagnostic exporter, but always inspect the downloaded file and any logs/screenshots before sharing. Never post passwords, tokens, emails, device serial numbers, exact addresses or private floor maps.
+
+## Open a useful issue
+
+Visit [GitHub Issues](https://github.com/jverret1989/Narwal-Cloud/issues). Search existing reports first. Include:
+
+- Robot model, firmware and dock type; account region (not account identity).
+- HA Core version and Narwal – Cloud release; browser/app if dashboard-related.
+- Enabled integration options and whether the feature works in the official Narwal app.
+- Expected result, actual result and reproducible steps.
+- Relevant sanitized logs, diagnostic export and screenshot if helpful.
+
+For a model compatibility report, note separately whether login, consumables, MQTT, map, basic cleaning and optional commands worked. Test one supervised action at a time. A supported model cannot be inferred from login success alone.

@@ -1,0 +1,45 @@
+# Feature reference
+
+[← Project overview](../README.md)
+
+This guide describes v0.26.1. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+
+## Live telemetry and activity
+
+Enable live MQTT status. Battery, charge state, station contact, robot and station activity, tank and bag status, reported suction/humidity, cleaning area/time/progress, drying timers and error codes are exposed when reported and recognized. Connection health and data freshness distinguish live readings from cached or unavailable readings. Missing/unknown fields are not interpreted as normal. The station bag code is not a reliable replacement indicator on the development Flow 2; use the timed consumable and physical inspection as well.
+
+The card header displays battery, charging and current activity. Active or paused cleaning shows metrics; idle and docking hide them. Drying progress remains in the activity header. Some firmware omits timers, in which case progress is unavailable rather than fabricated.
+
+## Maps
+
+Enable map and room cleaning. Refresh the floor map when idle. Recognized maps can show colored room geometry, labels, robot and dock markers, reported restrictions, carpet areas and furniture. Expand Map layers to toggle them. Native trajectories are used when supported, with sampled positions as fallback; neither proves cleaned coverage. Automatic map refresh reduces the need for manual reads. Disk cache optionally retains the latest private map and marks restored data as cached until refreshed. Saved floor previews are read-only; activate a different floor in the official app.
+
+## Cleaning rooms
+
+Tap allowed rooms on the map in the desired order. Room selection and preferences are locked while an active or acknowledged job is running. Choose the supported cleaning mode: Vacuum, Mop, Vacuum and mop, or Vacuum then mop. Available modes depend on model evidence. Uniform preferences offer suction (Quiet, Normal, Strong, Deep, Max), mop humidity (Dry, Normal, Wet), and one or two passes. In Vacuum and mop mode, supported robots offer individual room suction, humidity and pass counts; mixed modes per room are not supported. Review selections and confirm Start selected rooms. Normal water tanks are required for mopping; commands validate fresh state and current map.
+
+Pause/resume and Stop & dock are offered when supported by current state. The HA standard `vacuum.stop` only stops; the card's combined action waits for fresh idle/undocked status before sending a return command. Locate is available when supported. Cleaning can interrupt mop drying only when readiness checks permit; the card warns before starting. Do not resend a command that timed out without checking the robot/app.
+
+## Cleaning zones
+
+Select Zones on a supported current map. Draw a rectangle within one eligible unrestricted room. Drag the interior to move, handles to resize, or outside to add a second separate rectangle. Remove individual zones or swap their order. Both zones use shared vacuum-and-mop preferences and are validated against the active grid. The UI allows at most two rectangles, with supported bounds and size limits. First test under supervision. Save as a plan only for a known intended area; zone schedules require explicit manual verification. Changing geometry or map revision invalidates verification and can block execution. Native zone commands are experimental, not broadly hardware-tested.
+
+## Base station and maintenance
+
+Use Dock to view station activity and water tank/contact status. Enable base station controls to use wash, dry, wash and dry, or empty dustbin when supported and ready. The station must meet idle/docked and other readiness checks. Washing needs normal tanks; inspect bag/tanks before starting. The Parts tab shows cloud timed consumables; HA additionally exposes used/remaining hours, remaining percent and due indicators. Enable maintenance reset only if needed. Reset mappings are limited to unambiguous supported parts (such as certain bags, filters and brushes); unsupported parts have no reset button. Physically replace first, then confirm reset and verify counter read-back. Direct HA button presses may bypass the card confirmation dialog.
+
+## History and reporting
+
+Enable cleaning history. Native cloud records/statistics are used when returned, with local observed sessions as a fallback. Choose week, month, or year and navigate periods. Totals and counts reflect the available source; observed records can be incomplete. Expand the Latest cleaning record, Room cleaning activity, Recent cleaning maps and Task records sections to inspect details when present. Local map history requires both history and map caching and retains at most three recent captured native paths. It is not a historical cloud map import. Room pass timestamps require a supported task timeline and fresh matching map/current-room evidence; they are not backfilled. Reported pass ends, task records and plan acknowledgments do not verify success. The official cloud success-status mapping remains unverified.
+
+## Advanced settings
+
+Enable experimental robot and dock settings. When reported by the device and allowed by capability flags, the card groups switches, selects and numbers into Dock, Robot and Carpet settings. Potential examples: automatic detergent, mop washing frequency, drying intensity, station lighting, dust collection, hot water wash, voice volume, threshold crossing, smart dirt detection, corner cleaning, carpet mode and priority. Not all settings appear on every model. Use Refresh settings if values are missing. Changes require fresh idle/docked status and read-back; unknown settings remain unknown. No arbitrary configuration writes, child lock, obstacle avoidance or do-not-disturb controls are provided.
+
+## Cleaning plans
+
+Enable local shortcuts and schedules (requires live MQTT, map and vacuum controls). Create up to 20 plans per robot. For room plans choose rooms, mode and preferences; for zone plans draw on Clean and save to Plans. Set a name and save as a manual shortcut or add a weekly schedule (days and HA local time). Verify a manual run, then enable automatic cleaning. Manual Run remains available even for a paused schedule. Optional busy and missed schedule recovery windows of 15, 30 or 60 minutes are measured from scheduled time and only apply to jobs known not to have been sent. Same-minute overlapping schedules are guarded; unknown command outcomes are never replayed. HA must remain running, and native Narwal app schedules are not imported. Changing room/map or zone geometry can invalidate a plan. Delete removes its generated HA button; update automations that reference deleted plans.
+
+## Not currently supported
+
+Camera access, native schedule/shortcut import, changing the active floor from HA, map editing, arbitrary MQTT commands, historical cloud map geometry import, verified cleaned-area coverage and verified cloud success/completion semantics are not included. See [release notes](../CHANGELOG.md) for implementation history and validation limits.
