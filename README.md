@@ -46,7 +46,7 @@ Unlike a dashboard that only starts and stops a vacuum, Narwal – Cloud aims to
 | **Automations** | Native entities, plan buttons, guarded commands, timestamps and events for custom HA workflows. |
 | **Reliability** | Bounded reconnect and read-only retry logic, freshness indicators and downloadable redacted diagnostics. |
 
-Features depend on the model, firmware, account region, reported capabilities and enabled integration options. See [compatibility](#compatibility) and the [detailed feature guide](docs/features.md).
+Features depend on the model, firmware, account region, reported capabilities and enabled integration options. The detailed suction, humidity, cycle and coverage precision options currently use provisional Flow 2 mappings; exact option sets for other robots have not been verified. See [compatibility](#compatibility) and the [detailed feature guide](docs/features.md).
 
 ## Compatibility
 
@@ -114,7 +114,7 @@ Replace the placeholder with your real entity. This minimal example shows only b
 
 ## Dashboard walkthrough
 
-**v0.27.0:** Flow 2 app labels, 1–3 vacuum-and-mop room cycles and Standard/Intensive coverage precision (experimental). See the [feature reference](docs/features.md#cleaning-rooms). The screenshots below are from v0.26.1; the preference controls have since been updated.
+**v0.27.1:** Interactive schedule map, compact preference icons and four selectable Flow 2 suction levels. **v0.27.0:** Flow 2 app labels, 1–3 vacuum-and-mop room cycles and Standard/Intensive coverage precision (experimental). See the [feature reference](docs/features.md#cleaning-rooms). The screenshots below are from v0.26.1; the preference controls have since been updated.
 
 ### Clean — interactive maps and cleaning
 
@@ -160,7 +160,7 @@ Expand the settings group you want to use. Depending on the robot, options can i
 
 <table><tr><td width="48%"><img src="docs/images/plans.png" width="320" alt="Scheduled cleaning plan and manual shortcut with action buttons"></td><td valign="top">
 1. Open <b>Plans → New cleaning plan</b>.<br>
-2. Name the plan, select rooms in order and configure preferences. For a zone, create it from the Clean tab instead.<br>
+2. Name the plan, tap rooms on the interactive floor map in cleaning order and configure preferences. If map geometry is unavailable, a room list is provided. For a zone, create it from the Clean tab instead.<br>
 3. Save it as a manual shortcut, or add a weekly schedule with days and local time.<br>
 4. Run manually and verify the behavior before checking <b>Enable schedule</b>.<br><br>Run, edit, pause/enable or delete saved plans. Each plan can be exposed as an HA button for automations. Optional busy/missed recovery applies only when a command is known not to have been sent.
 </td></tr></table>

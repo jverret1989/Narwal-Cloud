@@ -1,3 +1,10 @@
+## v0.27.1 — Interactive plan editor (card v0.22.1)
+
+- Create or edit room plans with the interactive current floor map. Tap in execution order, tap again to remove; numbered selections, All rooms, Clear and an ordered summary. Restricted rooms cannot be selected. Raster map pins or a room list are used when interactive geometry is missing. A plan on another map must explicitly be moved to the current map. Plan editing selection is independent of manual cleaning and zone selection.
+- Add compact selection-aware icons to native cleaning preference dropdowns and manual cleaning segments. The dropdown retains native keyboard and touch behavior; individual options remain text in the OS picker. Existing legacy suction code 5 is preserved as a disabled selected value, not a fifth selectable Flow 2 option. Selecting a current value removes the legacy entry. Existing backend protocol values, service options, schedules and entity IDs are unchanged.
+- Cross-model support remains partial: the card already uses reported capabilities, observed tank telemetry, and available entities, but the detailed cleaning preference choices still use the provisional Flow 2 mapping. No new model compatibility is claimed by this patch.
+- Chromium tests of map selection order, restriction guards, independent selection during active cleaning, keyboard activation, fallback maps, icons and legacy handling passed. Physical-device and actual HA mobile tests remain pending. Restart HA and refresh the bundled card.
+
 ## v0.27.0 — Cleaning preferences (card v0.22.0)
 
 - The custom card uses the Flow 2 app labels: Suction (Noise Reduction, Standard, Turbo, Max), Mopping Humidity (Slightly dry, Standard, High), Vacuum & Mop Cycle and Coverage Precision (Standard, Intensive). Code 4 is Max in the supplied native Flow 2 capture. The lower suction codes are the provisional ordered mapping; code 5 remains selectable when editing a legacy plan that already uses it. Native Home Assistant live preference select options, service strings and sensor states remain unchanged for compatibility; read-only preference sensors expose `raw_code` and `flow_2_app_label` attributes.
