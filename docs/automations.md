@@ -56,7 +56,7 @@ data:
     passes: 1
 ```
 
-Supported modes are capability-dependent. Suction is 1–5, humidity is 1–3, passes is 1 or 2. For advanced individual settings or zones, use a manually verified saved plan rather than constructing raw geometry in an automation. If supported by the HA version, native vacuum area/segment mapping is another option; review mapping after room changes.
+Supported modes are capability-dependent. Suction accepts numeric codes 1–5 (Flow 2 card offers 1–4; code 4 is Max, and 5 is legacy). Humidity is 1–3. Cycles (`passes`) are 1 or 2, or 3 for experimental vacuum-and-mop room cleaning. Optional `precision: 1` (Standard) or `precision: 2` (Intensive) is supported for vacuum-and-mop room cleaning; omit to preserve default behavior. For individual settings, specify precision in each room preference rather than at the top level. For advanced individual settings or zones, use a manually verified saved plan rather than constructing raw geometry in an automation. If supported by the HA version, native vacuum area/segment mapping is another option; review mapping after room changes.
 
 ## Notify when a native history record reports an error
 

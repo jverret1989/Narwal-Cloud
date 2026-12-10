@@ -35,7 +35,7 @@ Unlike a dashboard that only starts and stops a vacuum, Narwal – Cloud aims to
 | **Live status** | Monitor activity, battery, charging, tanks, connection freshness and reported cleaning/drying progress. |
 | **Interactive maps** | View supported raster/vector maps, room names, robot/dock positions, furniture, carpets, restrictions and reported paths. |
 | **Room cleaning** | Select rooms in order; choose vacuum, mop, vacuum and mop, or vacuum then mop when supported. |
-| **Individual room preferences** | Set suction, mop humidity and passes per room in the supported vacuum-and-mop workflow. |
+| **Individual room preferences** | Set suction, mopping humidity, cycle count and coverage precision per room in the supported vacuum-and-mop workflow. |
 | **Zone cleaning** | Draw, move and resize up to two separate rectangular zones on supported active maps. |
 | **Robot controls** | Pause, resume, stop, dock and locate where supported; card Stop & dock combines stop and return. |
 | **Base station** | View tank and contact status, wash/dry mop and empty dustbin where supported. |
@@ -114,13 +114,15 @@ Replace the placeholder with your real entity. This minimal example shows only b
 
 ## Dashboard walkthrough
 
+**v0.27.0:** Flow 2 app labels, 1–3 vacuum-and-mop room cycles and Standard/Intensive coverage precision (experimental). See the [feature reference](docs/features.md#cleaning-rooms). The screenshots below are from v0.26.1; the preference controls have since been updated.
+
 ### Clean — interactive maps and cleaning
 
 <table><tr><td width="48%"><img src="docs/images/room-selection.png" width="320" alt="Selected rooms and expanded cleaning preferences"></td><td valign="top">
 <strong>Start a room clean</strong><br><br>
 1. Open <b>Clean</b> and choose <b>Rooms</b>.<br>
 2. Tap rooms on the current map in the desired cleaning order, or choose <b>All rooms</b>.<br>
-3. Open <b>Cleaning preferences</b> and choose a supported mode, suction, humidity and passes.<br>
+3. Open <b>Cleaning preferences</b> and choose a supported mode, suction, humidity, cycles and, for vacuum-and-mop room cleaning, coverage precision.<br>
 4. If available, use <b>Individual rooms</b> to customize settings per selected room (shared vacuum-and-mop mode).<br>
 5. Press <b>Start selected rooms</b> and confirm.<br><br>
 During a clean, reported area, time, progress and room assignments appear. They disappear when idle to keep the card compact. Use Pause, Resume or Stop &amp; dock when available.
@@ -160,7 +162,7 @@ Expand the settings group you want to use. Depending on the robot, options can i
 1. Open <b>Plans → New cleaning plan</b>.<br>
 2. Name the plan, select rooms in order and configure preferences. For a zone, create it from the Clean tab instead.<br>
 3. Save it as a manual shortcut, or add a weekly schedule with days and local time.<br>
-4. Run manually and verify the behavior before enabling automatic cleaning.<br><br>Run, edit, pause/enable or delete saved plans. Each plan can be exposed as an HA button for automations. Optional busy/missed recovery applies only when a command is known not to have been sent.
+4. Run manually and verify the behavior before checking <b>Enable schedule</b>.<br><br>Run, edit, pause/enable or delete saved plans. Each plan can be exposed as an HA button for automations. Optional busy/missed recovery applies only when a command is known not to have been sent.
 </td></tr></table>
 
 Plans run in Home Assistant, not in the Narwal app. Home Assistant must be running; equivalent official-app schedules should be disabled if migrating to avoid duplicate jobs. Acknowledgment, reported pass end and observed task end do not establish successful cleaning.

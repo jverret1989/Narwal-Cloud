@@ -22,7 +22,7 @@ from .control_protocol import CleanStartDeferred, clean_start_block
 _LOGGER = logging.getLogger(__name__)
 MAX_PLANS = 20
 FIELDS = {'name','map_id','rooms','mode','fan','humidity','passes','days','time','enabled'}
-OPTIONAL_FIELDS = {'room_preferences','zone','zone_grid','zone_schedule_confirmed'}
+OPTIONAL_FIELDS = {'room_preferences','zone','zone_grid','zone_schedule_confirmed','precision'}
 POLICY_DEFAULTS = {'allow_mop_drying':False, 'busy_retry_minutes':0, 'missed_recovery_minutes':0}
 RESULTS = {'attempting','acknowledged','failed_or_unconfirmed','skipped_overlap','skipped_busy','waiting_busy','expired_busy','waiting_connection','expired_connection','cancelled_pending'}
 ID_RE = re.compile(r'[0-9a-f]{32}\Z')
@@ -44,10 +44,16 @@ def validate_plan(data):
     mode = data['mode']
     if not isinstance(mode,str) or mode not in MODES:
         raise ValueError('Invalid cleaning mode')
-    for key, choices in [('fan',range(1,6)),('humidity',range(1,4)),('passes',(1,2))]:
+    for key, choices in [('fan',range(1,6)),('humidity',range(1,4)),('passes',(1,2,3))]:
         if type(data[key]) is not int or data[key] not in choices:
             raise ValueError('Invalid cleaning preference')
     zone, grid = data.get('zone'), data.get('zone_grid')
+    precision=data.get('precision')
+    if precision is not None and (type(precision) is not int or precision not in (1,2) or mode!='Vacuum and mop' or zone is not None or data.get('room_preferences') is not None):
+        raise ValueError('Coverage precision requires uniform vacuum-and-mop room cleaning')
+    if data['passes']==3 and (zone is not None or mode!='Vacuum and mop'):
+        raise ValueError('Three cycles require vacuum-and-mop room cleaning')
+    if precision is None: data.pop('precision',None)
     confirmed = data.get('zone_schedule_confirmed',False)
     if type(confirmed) is not bool: raise ValueError('Invalid zone schedule confirmation')
     if zone is None:
@@ -244,6 +250,10 @@ class LocalPlans:
                         raise ServiceValidationError('Update the card before editing a zone plan.')
                     if old.get('room_preferences') is not None and 'room_preferences' not in params['plan']:
                         raise ServiceValidationError('Update the card before editing individual room preferences.')
+                    if old.get('precision') is not None and 'precision' not in params['plan']:
+                        raise ServiceValidationError('Update the card before editing coverage precision.')
+                    if old.get('room_preferences') and any('precision' in pref for pref in old['room_preferences'].values()) and params['plan'].get('room_preferences') and any('precision' not in pref for pref in params['plan']['room_preferences'].values()):
+                        raise ServiceValidationError('Update the card before editing individual coverage precision.')
                     for k in ('busy_retry_minutes','missed_recovery_minutes'):
                         if k not in params['plan']: plan[k]=old.get(k,0)
                 if old is None and len(self.plans)>=MAX_PLANS:
@@ -310,7 +320,7 @@ class LocalPlans:
                 if scheduled and not plan.get('zone_schedule_confirmed'): raise ServiceValidationError('Zone schedule not confirmed')
                 await self.live.async_start_clean(None,plan['mode'],plan['fan'],plan['humidity'],plan['passes'],zone=plan['zone'],expected_grid=plan['zone_grid'],**kwargs)
             else:
-                await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],room_preferences=plan.get('room_preferences'),**kwargs)
+                await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],room_preferences=plan.get('room_preferences'),precision=plan.get('precision'),**kwargs)
         except CleanStartDeferred:
             if scheduled and slot and self._can_wait(plan,slot,dt_util.now(),'busy'):
                 await self._result(plan,'waiting_busy',slot,scheduled=True,pending=True)
