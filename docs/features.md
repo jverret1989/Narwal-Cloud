@@ -2,7 +2,7 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.27.1. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.27.2. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
@@ -37,6 +37,8 @@ Enable cleaning history. Native cloud records/statistics are used when returned,
 Enable experimental robot and dock settings. When reported by the device and allowed by capability flags, the card groups switches, selects and numbers into Dock, Robot and Carpet settings. Potential examples: automatic detergent, mop washing frequency, drying intensity, station lighting, dust collection, hot water wash, voice volume, threshold crossing, smart dirt detection, corner cleaning, carpet mode and priority. Not all settings appear on every model. Use Refresh settings if values are missing. Changes require fresh idle/docked status and read-back; unknown settings remain unknown. No arbitrary configuration writes, child lock, obstacle avoidance or do-not-disturb controls are provided.
 
 ## Cleaning plans
+
+Saved plans show their room order, cleaning mode, schedule and latest outcome in compact cards. Expand **Details** for retry settings and timestamped execution evidence. An acknowledged command or matching cloud record is not proof of successful cleaning. Run, Edit, Pause/Enable and Delete stay in one row.
 
 Enable local shortcuts and schedules (requires live MQTT, map and vacuum controls). Create up to 20 plans per robot. For room plans tap rooms on the interactive current floor map in execution order, then choose mode and preferences. Map pins or a room list provide a fallback when geometry is missing; for zone plans draw on Clean and save to Plans. Set a name and save as a manual shortcut or add a weekly schedule (days and HA local time). Verify a manual run, then select Enable schedule. Manual Run remains available even for a paused schedule. Optional busy and missed schedule recovery windows of 15, 30 or 60 minutes are measured from scheduled time and only apply to jobs known not to have been sent. Same-minute overlapping schedules are guarded; unknown command outcomes are never replayed. HA must remain running, and native Narwal app schedules are not imported. Changing room/map or zone geometry can invalidate a plan. Delete removes its generated HA button; update automations that reference deleted plans.
 

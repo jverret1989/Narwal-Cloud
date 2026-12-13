@@ -1,3 +1,7 @@
+## v0.27.2 — Compact saved plans (card v0.22.2)
+
+- Saved plans have distinct theme-aware bordered cards, status chips, compact timing and one row of Run, Edit, Pause/Enable and Delete controls. Manual shortcuts have three controls. Advanced scheduling and timestamped execution details expand on demand; latest outcome, unverified success and map warnings remain visible. Existing commands, confirmations, guards, schedules and plan editor remain unchanged. Restart HA and refresh the bundled card.
+
 ## v0.27.1 — Interactive plan editor (card v0.22.1)
 
 - Create or edit room plans with the interactive current floor map. Tap in execution order, tap again to remove; numbered selections, All rooms, Clear and an ordered summary. Restricted rooms cannot be selected. Raster map pins or a room list are used when interactive geometry is missing. A plan on another map must explicitly be moved to the current map. Plan editing selection is independent of manual cleaning and zone selection.
