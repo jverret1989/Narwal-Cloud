@@ -2,7 +2,7 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.27.3. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.27.4. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
@@ -38,7 +38,7 @@ Enable experimental robot and dock settings. When reported by the device and all
 
 ## Cleaning plans
 
-Saved plans show their room order, cleaning mode, schedule and latest outcome in compact cards. Expand **Details** for retry settings and timestamped execution evidence. An acknowledged command or matching cloud record is not proof of successful cleaning. Run, Edit, Pause/Enable and Delete stay in one row.
+Saved plans show their room order, cleaning mode, schedule and latest outcome in compact cards. Expand **Details** for retry settings and timestamped execution evidence. An acknowledged command or matching cloud record is not proof of successful cleaning. Run, Edit, Pause/Enable and Delete stay in one row. Edit expands the form within the selected card; Save or Cancel returns it to the compact view.
 
 Enable local shortcuts and schedules (requires live MQTT, map and vacuum controls). Create up to 20 plans per robot. For room plans tap rooms on the interactive current floor map in execution order, then choose mode and preferences. Map pins or a room list provide a fallback when geometry is missing; for zone plans draw on Clean and save to Plans. Set a name and save as a manual shortcut or add a weekly schedule (days and HA local time). Verify a manual run, then select Enable schedule. Manual Run remains available even for a paused schedule. Optional busy and missed schedule recovery windows of 15, 30 or 60 minutes are measured from scheduled time and only apply to jobs known not to have been sent. Same-minute overlapping schedules are guarded; unknown command outcomes are never replayed. HA must remain running, and native Narwal app schedules are not imported. Changing room/map or zone geometry can invalidate a plan. Delete removes its generated HA button; update automations that reference deleted plans.
 

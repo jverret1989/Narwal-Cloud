@@ -1,3 +1,7 @@
+## v0.27.4 — Inline plan editing (card v0.22.4)
+
+- Edit a saved schedule or shortcut directly inside its card. Keep one editor open at a time, highlight the active Edit button, and return focus to that plan on Save or Cancel. New plans still use the separate creation form. Switching plans asks before discarding the current draft. No changes to robot commands, AI flags, schedule persistence or configuration.
+
 ## v0.27.3 — Experimental AI Smart Cleaning (card v0.22.3)
 
 - Add an experimental Freo Mind toggle for custom vacuum-and-mop room tasks. Encode TaskOption field 1 and CleanParam field 9 explicitly (0 off, 1 on). TaskOption is nested in task field 3. Existing custom plans default Off; preserve room order, preferences and schedule IDs. No global settings or ordinary uniform/zone commands changed. Mapping is inferred from another model, not verified on Flow 2. Native OFF readback omitted both flags; that does not establish the outgoing wire encoding. Supervise tests before unattended use.
