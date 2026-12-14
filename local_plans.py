@@ -22,7 +22,7 @@ from .control_protocol import CleanStartDeferred, clean_start_block
 _LOGGER = logging.getLogger(__name__)
 MAX_PLANS = 20
 FIELDS = {'name','map_id','rooms','mode','fan','humidity','passes','days','time','enabled'}
-OPTIONAL_FIELDS = {'room_preferences','zone','zone_grid','zone_schedule_confirmed','precision'}
+OPTIONAL_FIELDS = {'room_preferences','zone','zone_grid','zone_schedule_confirmed','precision','smart_clean'}
 POLICY_DEFAULTS = {'allow_mop_drying':False, 'busy_retry_minutes':0, 'missed_recovery_minutes':0}
 RESULTS = {'attempting','acknowledged','failed_or_unconfirmed','skipped_overlap','skipped_busy','waiting_busy','expired_busy','waiting_connection','expired_connection','cancelled_pending'}
 ID_RE = re.compile(r'[0-9a-f]{32}\Z')
@@ -70,6 +70,12 @@ def validate_plan(data):
         if data['enabled'] and not confirmed: raise ValueError('Verify this zone manually before enabling automatic cleaning')
         data.update(zone=rects[0] if len(rects)==1 else rects,zone_grid=list(grid),zone_schedule_confirmed=confirmed)
     data['room_preferences']=validate_room_preferences(data.get('room_preferences'), rooms, mode)
+    smart=data.get('smart_clean')
+    custom=zone is None and mode=='Vacuum and mop' and (data['room_preferences'] is not None or precision is not None or data['passes']==3)
+    if smart is not None and (type(smart) is not bool or not custom):
+        raise ValueError('AI Smart Cleaning requires custom vacuum-and-mop room preferences')
+    if custom: data['smart_clean']=smart is True
+    else: data.pop('smart_clean',None)
     days, clock, enabled = data['days'],data['time'],data['enabled']
     if not isinstance(days,list) or any(type(d) is not int or d not in range(7) for d in days) or len(set(days))!=len(days) or type(enabled) is not bool:
         raise ValueError('Invalid weekly schedule')
@@ -254,6 +260,8 @@ class LocalPlans:
                         raise ServiceValidationError('Update the card before editing coverage precision.')
                     if old.get('room_preferences') and any('precision' in pref for pref in old['room_preferences'].values()) and params['plan'].get('room_preferences') and any('precision' not in pref for pref in params['plan']['room_preferences'].values()):
                         raise ServiceValidationError('Update the card before editing individual coverage precision.')
+                    if old.get('smart_clean') is True and 'smart_clean' not in params['plan'] and 'smart_clean' in plan:
+                        raise ServiceValidationError('Update the card before editing AI Smart Cleaning.')
                     for k in ('busy_retry_minutes','missed_recovery_minutes'):
                         if k not in params['plan']: plan[k]=old.get(k,0)
                 if old is None and len(self.plans)>=MAX_PLANS:
@@ -320,7 +328,7 @@ class LocalPlans:
                 if scheduled and not plan.get('zone_schedule_confirmed'): raise ServiceValidationError('Zone schedule not confirmed')
                 await self.live.async_start_clean(None,plan['mode'],plan['fan'],plan['humidity'],plan['passes'],zone=plan['zone'],expected_grid=plan['zone_grid'],**kwargs)
             else:
-                await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],room_preferences=plan.get('room_preferences'),precision=plan.get('precision'),**kwargs)
+                await self.live.async_start_clean(plan['rooms'],plan['mode'],plan['fan'],plan['humidity'],plan['passes'],room_preferences=plan.get('room_preferences'),precision=plan.get('precision'),smart_clean=plan.get('smart_clean'),**kwargs)
         except CleanStartDeferred:
             if scheduled and slot and self._can_wait(plan,slot,dt_util.now(),'busy'):
                 await self._result(plan,'waiting_busy',slot,scheduled=True,pending=True)

@@ -101,7 +101,7 @@ def validate_room_preferences(value, rooms, mode):
     return result
 
 
-def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2, passes=1, room_preferences=None, precision=None):
+def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2, passes=1, room_preferences=None, precision=None, smart_clean=None):
     if mode not in MODES or type(fan) is not int or fan not in range(1,6) or type(humidity) is not int or humidity not in range(1,4) or type(passes) is not int or passes not in (1,2,3) or (passes == 3 and mode != 'Vacuum and mop') or (precision is not None and (type(precision) is not int or precision not in (1,2) or mode != 'Vacuum and mop')):
         raise ValueError('Invalid cleaning preferences')
     allowed=set(snapshot['rooms'])-set(snapshot['blocked'])
@@ -113,6 +113,8 @@ def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2
         raise ValueError('Choose uniform or individual coverage precision, not both')
     if custom is None and (precision is not None or passes == 3):
         custom={str(r):{'fan':fan,'humidity':humidity,'passes':passes,'precision':precision or 1} for r in ids}
+    if smart_clean is not None and (type(smart_clean) is not bool or custom is None):
+        raise ValueError("Experimental AI Smart Cleaning requires custom vacuum-and-mop room cleaning")
     cm, task=MODES[mode]
     if custom is not None: task=7  # captured custom room task
     body=pb_int(1,snapshot['map_id'])
@@ -122,6 +124,9 @@ def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2
             # Observed auxiliary values: field 3 = 1; field 8 = 1 or 2.
             # Field 8 is the provisional coverage precision mapping from native Flow 2 captures.
             param=b''.join(pb_int(k,v) for k,v in [(1,4),(2,p['fan']),(3,1),(4,p['humidity']),(7,p['passes']),(8,p.get('precision',1))])
+            # Experimental: explicit Freo Mind flag, default OFF for custom tasks.
+            # Do not infer support from a missing field in current-task readback.
+            param+=pb_int(9,int(smart_clean is True))
             body+=blob(2,blob(1,pb_int(1,1)+pb_int(2,rid))+blob(2,param)+pb_int(3,order))
             continue
         param=pb_int(1,cm)
@@ -129,6 +134,10 @@ def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2
         if cm in (3,4,5): param+=pb_int(4,humidity)
         for field in {2:(5,),3:(6,),4:(7,),5:(5,6)}[cm]: param+=pb_int(field,passes)
         body+=blob(2,blob(1,pb_int(1,1)+pb_int(2,rid))+blob(2,param)+pb_int(3,order))
+    if custom is not None:
+        # TaskOption is nested at task field 3; its field 1 is the candidate AI flag.
+        # Leave unrelated TaskOption fields untouched.
+        body+=blob(3,pb_int(1,int(smart_clean is True)))
     return blob(1,body+pb_int(5,task))
 
 def render_png(snapshot):

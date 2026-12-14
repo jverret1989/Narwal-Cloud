@@ -219,9 +219,9 @@ class NarwalCloudVacuum(StateVacuumEntity):
         rooms=params.get('rooms')
         if not isinstance(rooms,list) or not rooms:
             raise ServiceValidationError('Explicit nonempty room list required.')
-        if set(params)-{'rooms','map_id','mode','fan','humidity','passes','room_preferences','precision'}:
+        if set(params)-{'rooms','map_id','mode','fan','humidity','passes','room_preferences','precision','smart_clean'}:
             raise ServiceValidationError('Unsupported cleaning parameter.')
         mid=params.get('map_id')
         if type(mid) is not int or mid<=0:
             raise ServiceValidationError('Supply the current map_id from the vacuum attributes.')
-        await self.live.async_start_clean(rooms,params.get('mode'),params.get('fan'),params.get('humidity'),params.get('passes',1),expected_map_id=mid,room_preferences=params.get('room_preferences'),precision=params.get('precision'))
+        await self.live.async_start_clean(rooms,params.get('mode'),params.get('fan'),params.get('humidity'),params.get('passes',1),expected_map_id=mid,room_preferences=params.get('room_preferences'),precision=params.get('precision'),smart_clean=params.get('smart_clean'))

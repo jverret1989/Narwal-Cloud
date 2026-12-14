@@ -1,3 +1,7 @@
+## v0.27.3 — Experimental AI Smart Cleaning (card v0.22.3)
+
+- Add an experimental Freo Mind toggle for custom vacuum-and-mop room tasks. Encode TaskOption field 1 and CleanParam field 9 explicitly (0 off, 1 on). TaskOption is nested in task field 3. Existing custom plans default Off; preserve room order, preferences and schedule IDs. No global settings or ordinary uniform/zone commands changed. Mapping is inferred from another model, not verified on Flow 2. Native OFF readback omitted both flags; that does not establish the outgoing wire encoding. Supervise tests before unattended use.
+
 ## v0.27.2 — Compact saved plans (card v0.22.2)
 
 - Saved plans have distinct theme-aware bordered cards, status chips, compact timing and one row of Run, Edit, Pause/Enable and Delete controls. Manual shortcuts have three controls. Advanced scheduling and timestamped execution details expand on demand; latest outcome, unverified success and map warnings remain visible. Existing commands, confirmations, guards, schedules and plan editor remain unchanged. Restart HA and refresh the bundled card.
