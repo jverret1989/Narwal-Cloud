@@ -1,0 +1,74 @@
+"""Model-specific cleaning command coverage. Exact product IDs only.
+
+Reported feature flags are evidence, not proof of compatible numeric enums.
+The current encoder supports the Flow 2 wire layout; other models require
+verified mappings before configured cleaning starts are enabled.
+"""
+from copy import deepcopy
+
+FLOW2_PRODUCT_ID = 'iSuVlI1If2'
+
+PROFILES = {
+    FLOW2_PRODUCT_ID: {
+        'name': 'Flow 2', 'status': 'development-tested',
+        'configured_cleaning': True,
+        'modes': ['Vacuum and mop', 'Vacuum then mop', 'Vacuum', 'Mop'],
+        'fan': [[1, 'Noise Reduction'], [2, 'Standard'], [3, 'Turbo'], [4, 'Max']],
+        'humidity': [[1, 'Slightly dry'], [2, 'Standard'], [3, 'High']],
+        'passes': [[1, '1×'], [2, '2×'], [3, '3×']],
+        'precision': [[1, 'Standard'], [2, 'Intensive']],
+        'individual_rooms': True, 'zone': True, 'smart_clean': True,
+        'legacy_fan_codes': [5],
+        'experimental': ['precision', 'three_cycles', 'zone', 'smart_clean'],
+    },
+}
+UNKNOWN = {'name': 'Unrecognized model', 'status': 'unverified',
+           'configured_cleaning': False, 'modes': [], 'fan': [], 'humidity': [],
+           'passes': [], 'precision': [], 'individual_rooms': False,
+           'zone': False, 'smart_clean': False, 'legacy_fan_codes': [], 'experimental': []}
+
+
+def cleaning_profile(product_id, flags=None):
+    result = deepcopy(PROFILES.get(str(product_id), UNKNOWN))
+    if (flags or {}).get('multi_zone_clean') is False:
+        result['zone'] = False
+    return result
+
+
+def validate_cleaning(profile, mode, fan, humidity, passes, room_preferences=None,
+                      precision=None, smart_clean=None, zone=None):
+    """Validate before sending, or saving/enabling a configured cleaning plan.
+
+    Legacy code 5 remains accepted on Flow 2 for existing automations/plans;
+    this is not a migration or an endorsement of its meaning.
+    Structural validation remains in the existing protocol encoders.
+    """
+    if not profile['configured_cleaning']:
+        raise ValueError('Configured cleaning is not verified for this robot model')
+    if mode not in profile['modes']:
+        raise ValueError('Cleaning mode unavailable for this robot model')
+    if zone is not None and not profile['zone']:
+        raise ValueError('Zone cleaning unavailable for this robot model')
+    if room_preferences is not None and not profile['individual_rooms']:
+        raise ValueError('Individual room preferences unavailable for this robot model')
+    if smart_clean is not None and not profile['smart_clean']:
+        raise ValueError('AI Smart Cleaning unavailable for this robot model')
+    def allowed(key, value, *, legacy=False):
+        codes = [v for v, _ in profile[key]]
+        if legacy: codes += profile['legacy_fan_codes']
+        if type(value) is not int or value not in codes:
+            raise ValueError(f'{key} value unavailable for this robot model')
+    def check(f, h, p, pr):
+        if mode != 'Mop': allowed('fan', f, legacy=True)
+        if mode != 'Vacuum': allowed('humidity', h)
+        allowed('passes', p)
+        if pr is not None: allowed('precision', pr)
+    check(fan, humidity, passes, precision)
+    if room_preferences is not None:
+        for pref in room_preferences.values():
+            check(pref['fan'], pref['humidity'], pref['passes'], pref.get('precision'))
+
+
+def validate_plan_profile(profile, plan):
+    validate_cleaning(profile, plan['mode'], plan['fan'], plan['humidity'], plan['passes'],
+                      plan.get('room_preferences'), plan.get('precision'), plan.get('smart_clean'), plan.get('zone'))

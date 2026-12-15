@@ -16,6 +16,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .advanced_protocol import MODES, validate_room_preferences
+from .cleaning_profile import validate_plan_profile
 from .zone_protocol import MIN_SIDE, MAX_SIDE, zone_rectangles
 from .control_protocol import CleanStartDeferred, clean_start_block
 
@@ -245,6 +246,7 @@ class LocalPlans:
                     raise ServiceValidationError('Invalid save parameters.')
                 try:
                     plan=validate_plan(params['plan'])
+                    validate_plan_profile(self.live.profile.cleaning(self.live.capability_flags), plan)
                 except ValueError as err:
                     raise ServiceValidationError(str(err)) from err
                 pid=params.get('id')
@@ -294,6 +296,9 @@ class LocalPlans:
                     raise ServiceValidationError('Invalid enable parameters.')
                 old=self._plan(params['id'])
                 if old['time'] is None: raise ServiceValidationError('This is a manual shortcut.')
+                if params['enabled']:
+                    try: validate_plan_profile(self.live.profile.cleaning(self.live.capability_flags), old)
+                    except ValueError as err: raise ServiceValidationError(str(err)) from err
                 if params['enabled'] and old.get('zone') is not None and not old.get('zone_schedule_confirmed'):
                     raise ServiceValidationError('Verify this zone manually and confirm in Edit before enabling.')
                 new={**old,'enabled':params['enabled'],'pending_slot':None,'schedule_since':dt_util.now().isoformat()}

@@ -46,9 +46,11 @@ Unlike a dashboard that only starts and stops a vacuum, Narwal – Cloud aims to
 | **Automations** | Native entities, plan buttons, guarded commands, timestamps and events for custom HA workflows. |
 | **Reliability** | Bounded reconnect and read-only retry logic, freshness indicators and downloadable redacted diagnostics. |
 
-Features depend on the model, firmware, account region, reported capabilities and enabled integration options. The detailed suction, humidity, cycle and coverage precision options currently use provisional Flow 2 mappings; exact option sets for other robots have not been verified. See [compatibility](#compatibility) and the [detailed feature guide](docs/features.md).
+Features depend on the model, firmware, account region, reported capabilities and enabled integration options. Since v0.28.0, detailed cleaning preferences are supplied by a per-product profile. Flow 2 is the only configured-cleaning profile; its experimental mappings remain provisional. Unknown products can report telemetry, maps and existing guarded basic controls where available, but configured room/zone starts, schedules and live preference writes are blocked until verified. See [compatibility](#compatibility) and the [detailed feature guide](docs/features.md).
 
 ## Compatibility
+
+In the card, open Settings → About Narwal – Cloud to see the product ID, active profile, and integration/card versions. Download Home Assistant diagnostics to report capability evidence (review before sharing).
 
 | Robot | Status |
 | --- | --- |

@@ -1,3 +1,9 @@
+## v0.28.0 — Adaptive cleaning profiles (card v0.23.0)
+
+- Exact Flow 2 product ID `iSuVlI1If2` selects the development profile. The backend publishes model-specific option lists to the card and validates configured starts and new/edited/enabled plans. Existing Flow 2 settings and legacy code 5 are retained without migration.
+- Unknown models retain existing guarded basic controls and read-only discovery/telemetry where available; configured starts and live preference writes are blocked. Existing plans remain stored and can be paused or deleted. No additional model is claimed supported.
+- Settings includes integration/card versions and profile identity; capability diagnostics include the profile. Flow 2 mappings remain provisional where not independently verified.
+
 ## v0.27.4 — Inline plan editing (card v0.22.4)
 
 - Edit a saved schedule or shortcut directly inside its card. Keep one editor open at a time, highlight the active Edit button, and return focus to that plan on Save or Cancel. New plans still use the separate creation form. Switching plans asks before discarding the current draft. No changes to robot commands, AI flags, schedule persistence or configuration.
