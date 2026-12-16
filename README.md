@@ -46,9 +46,11 @@ Unlike a dashboard that only starts and stops a vacuum, Narwal – Cloud aims to
 | **Automations** | Native entities, plan buttons, guarded commands, timestamps and events for custom HA workflows. |
 | **Reliability** | Bounded reconnect and read-only retry logic, freshness indicators and downloadable redacted diagnostics. |
 
-Features depend on the model, firmware, account region, reported capabilities and enabled integration options. The detailed suction, humidity, cycle and coverage precision options currently use provisional Flow 2 mappings; exact option sets for other robots have not been verified. See [compatibility](#compatibility) and the [detailed feature guide](docs/features.md).
+Features depend on the model, firmware, account region, reported capabilities and enabled integration options. Since v0.28.0, detailed cleaning preferences are supplied by a per-product profile. Flow 2 is the only configured-cleaning profile; its experimental mappings remain provisional. Unknown products can report telemetry, maps and existing guarded basic controls where available, but configured room/zone starts, schedules and live preference writes are blocked until verified. See [compatibility](#compatibility) and the [detailed feature guide](docs/features.md).
 
 ## Compatibility
+
+In the card, open Settings → About Narwal – Cloud to see the product ID, active profile, and integration/card versions. Download Home Assistant diagnostics to report capability evidence (review before sharing).
 
 | Robot | Status |
 | --- | --- |
@@ -114,7 +116,9 @@ Replace the placeholder with your real entity. This minimal example shows only b
 
 ## Dashboard walkthrough
 
-**v0.27.5:** Sample dashboard preview in the Home Assistant card picker. **v0.27.4:** Edit saved plans inline, inside the selected schedule card. **v0.27.3 (experimental):** Explicit AI Smart Cleaning (Freo Mind) flags for custom vacuum-and-mop room tasks. Off by default; mapping is unverified on Flow 2. Test supervised before scheduling. **v0.27.2:** Compact saved plan cards with single-row actions and expandable details. **v0.27.1:** Interactive schedule map, compact preference icons and four selectable Flow 2 suction levels. **v0.27.0:** Flow 2 app labels, 1–3 vacuum-and-mop room cycles and Standard/Intensive coverage precision (experimental). See the [feature reference](docs/features.md#cleaning-rooms). The screenshots below are from v0.26.1; the preference controls have since been updated.
+**v0.28.1:** The Home Assistant Add Card picker shows a sample dashboard with a fictional map before a vacuum is configured. All v0.28.0 model-specific controls and safeguards are retained.
+
+**v0.27.4:** Edit saved plans inline, inside the selected schedule card. **v0.27.3 (experimental):** Explicit AI Smart Cleaning (Freo Mind) flags for custom vacuum-and-mop room tasks. Off by default; mapping is unverified on Flow 2. Test supervised before scheduling. **v0.27.2:** Compact saved plan cards with single-row actions and expandable details. **v0.27.1:** Interactive schedule map, compact preference icons and four selectable Flow 2 suction levels. **v0.27.0:** Flow 2 app labels, 1–3 vacuum-and-mop room cycles and Standard/Intensive coverage precision (experimental). See the [feature reference](docs/features.md#cleaning-rooms). The screenshots below are from v0.26.1; the preference controls have since been updated.
 
 ### Clean — interactive maps and cleaning
 

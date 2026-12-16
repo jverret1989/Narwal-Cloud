@@ -13,7 +13,7 @@ SPECS = (
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     discover_settings(entry,async_add_entities,'select',RobotSettingSelect)
-    if coordinator.live and coordinator.live.preferences_enabled:
+    if coordinator.live and coordinator.live.preferences_enabled and coordinator.live.profile.cleaning()['configured_cleaning']:
         from homeassistant.helpers import entity_registry as er
         registry = er.async_get(hass)
         prefix = f'{coordinator.client.region}:{coordinator.device_id}:preference:'

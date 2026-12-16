@@ -22,6 +22,7 @@ from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, CURRENT_TASK
 from .history_tracker import HistoryTracker
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
+from .cleaning_profile import validate_cleaning
 from .polling import polling_policy, poll_due
 from .reliability import reconnect_delay, recover_silent_connection
 from .map_renderer import render, normalized, ACTIVE_TASKS
@@ -305,7 +306,7 @@ class LiveStatus:
             if self.native_history:self.native_history.request_after_clean()
 
     def supports_command(self, command):
-        return command_supported(command, self.capability_flags)
+        return (command not in PREFERENCE_COMMANDS or self.profile.cleaning(self.capability_flags)['configured_cleaning']) and command_supported(command, self.capability_flags)
 
     def capability_info(self):
         return {'status': capability_state(self.capability_flags, self.capability_updated),
@@ -852,7 +853,7 @@ class LiveStatus:
 
     def preference_available(self, command):
         topic = self.enabled_commands.get(command)
-        return bool(self.preferences_enabled and topic and topic + '/response' in self.control_subscriptions
+        return bool(self.preferences_enabled and self.supports_command(command) and topic and topic + '/response' in self.control_subscriptions
                     and self.base_is_fresh() and command_allowed(command, self.base)[0])
 
     @single_flight(action_key)
@@ -1070,6 +1071,8 @@ class LiveStatus:
         """Explain the cached status guard; actual starts still request fresh status."""
         if not self.maps_enabled or not self.controls_enabled:
             return 'Enable map and vacuum controls first.'
+        if not self.profile.cleaning(self.capability_flags)['configured_cleaning']:
+            return 'Configured cleaning is not verified for this robot model.'
         if not self.base_is_fresh():
             return 'Waiting for fresh robot status.'
         if self.active_job_info():
@@ -1181,6 +1184,8 @@ class LiveStatus:
     async def async_start_clean(self, rooms=None, mode=None, fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True, zone=None, expected_grid=None, room_preferences=None, precision=None, smart_clean=None):
         if not self.maps_enabled or not self.controls_enabled:
             raise ServiceValidationError('Enable map and vacuum controls first.')
+        if not self.profile.cleaning(self.capability_flags)['configured_cleaning']:
+            raise ServiceValidationError('Configured cleaning is not verified for this robot model. No action sent.')
         async with self.control_lock:
             if self.active_job_info():
                 raise CleanStartDeferred('A cleaning start is already acknowledged or active. No cleaning started.')
@@ -1199,6 +1204,7 @@ class LiveStatus:
             if mode != 'Vacuum' and (base.get('clean_water_tank_code') != 1 or base.get('dirty_water_tank_code') != 1):
                 raise ServiceValidationError('Both water tanks must report normal for mopping.')
             try:
+                validate_cleaning(self.profile.cleaning(self.capability_flags), mode, fan, humidity, passes, room_preferences, precision, smart_clean, zone)
                 if zone is not None:
                     if rooms is not None or room_preferences is not None or precision is not None or smart_clean is not None or not self.profile.has_tanks() or self.capability_flags.get('multi_zone_clean') is False:
                         raise ValueError('Zone cleaning not supported')
@@ -1228,7 +1234,7 @@ class LiveStatus:
 
     @single_flight(action_key)
     async def async_start_or_resume(self):
-        if not self.maps_enabled:
+        if not self.maps_enabled or not self.profile.cleaning(self.capability_flags)['configured_cleaning']:
             return await self.async_control('resume')
         # Fresh read under lock, then use normal guarded method (which rechecks).
         async with self.control_lock:
