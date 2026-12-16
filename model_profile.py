@@ -3,7 +3,6 @@ Absence is unknown, not unsupported; only directly matching feature flags deny.
 Observed capabilities are monotonic for this runtime, not availability guarantees.
 """
 from .live_protocol import task_code
-from .cleaning_profile import cleaning_profile
 
 OPTIONAL_SENSORS = {
     'clean_water_tank': 'clean_water_tank_code',
@@ -70,13 +69,9 @@ class ModelProfile:
         # Mopping room commands already require both tank codes on fresh status.
         return ['Vacuum and mop','Vacuum then mop','Vacuum','Mop'] if self.has_tanks() else ['Vacuum']
 
-    def cleaning(self, flags=None):
-        return cleaning_profile(self.product_id, flags)
-
     def info(self, flags):
         return {'product_id': self.product_id, 'observed_status_fields': sorted(self.reported),
                 'mop_tank_telemetry': 'observed' if self.has_tanks() else 'unknown',
                 'mop_drying_telemetry': 'indicated' if self.drying(flags) else 'unknown',
                 'station_actions': {k:self.station_action(k, flags) for k in ('wash_mop','dry_mop','wash_and_dry_mop','empty_dustbin')},
-                'room_cleaning_modes': [m for m in self.modes() if m in self.cleaning(flags)['modes']],
-                'cleaning_preferences': self.cleaning(flags)}
+                'room_cleaning_modes': self.modes()}

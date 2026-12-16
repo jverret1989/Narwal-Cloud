@@ -85,11 +85,8 @@ class LiveSensor(SensorEntity):
             attrs.update(raw_code=values.get('station_bag_code'), interpretation='Narwal protocol label; physical bag detection not verified on Flow 2')
         elif self.key in ('fan_level','mop_humidity'):
             code=self.live.base.get(self.key+'_code') if self.native_value is not None else None
-            profile=self.live.profile.cleaning(self.live.capability_flags)
-            labels=dict(profile['fan' if self.key=='fan_level' else 'humidity'])
-            if self.key=='fan_level': labels.update({v:f'Legacy level {v}' for v in profile['legacy_fan_codes']})
-            attrs.update(raw_code=code, app_label=labels.get(code))
-            if profile['name']=='Flow 2': attrs['flow_2_app_label']=labels.get(code)
+            labels=({1:'Noise Reduction',2:'Standard',3:'Turbo',4:'Max',5:'Legacy level 5'} if self.key=='fan_level' else {1:'Slightly dry',2:'Standard',3:'High'})
+            attrs.update(raw_code=code, flow_2_app_label=labels.get(code))
         elif self.key == 'reported_error_codes' and self.native_value is not None:
             attrs['reported_codes'] = self.live.base.get('error_codes', [])
         elif self.key == 'cleaning_progress' and self.native_value is not None:

@@ -1,8 +1,6 @@
-## v0.28.0 — Adaptive cleaning profiles (card v0.23.0)
+## v0.27.5 — Card picker preview (card v0.22.5)
 
-- Exact Flow 2 product ID `iSuVlI1If2` selects the development profile. The backend publishes model-specific option lists to the card and validates configured starts and new/edited/enabled plans. Existing Flow 2 settings and legacy code 5 are retained without migration.
-- Unknown models retain existing guarded basic controls and read-only discovery/telemetry where available; configured starts and live preference writes are blocked. Existing plans remain stored and can be paused or deleted. No additional model is claimed supported.
-- Settings includes integration/card versions and profile identity; capability diagnostics include the profile. Flow 2 mappings remain provisional where not independently verified.
+- Enable the native Home Assistant card-picker preview. The unconfigured card displays an embedded, non-interactive sample screenshot with a fictional floor map and setup guidance; configured cards retain the live dashboard. No external asset requests, robot commands, schedule changes or YAML changes. The visual editor links to the GitHub documentation. Restart HA and refresh the frontend after upgrading.
 
 ## v0.27.4 — Inline plan editing (card v0.22.4)
 

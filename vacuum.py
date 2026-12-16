@@ -1,7 +1,7 @@
 """Native vacuum entity; opt-in, experimental, no automatic cleaning."""
 from homeassistant.components.vacuum import StateVacuumEntity, VacuumActivity, VacuumEntityFeature
 from homeassistant.helpers.device_registry import DeviceInfo
-from .const import DOMAIN, VERSION
+from .const import DOMAIN
 from .zone_protocol import zone_rectangles
 from .control_protocol import activity_name, PREFERENCE_OPTIONS, command_allowed
 from homeassistant.exceptions import ServiceValidationError
@@ -29,13 +29,11 @@ class NarwalCloudVacuum(StateVacuumEntity):
     def __init__(self, coordinator):
         self._coordinator = coordinator
         self.live = coordinator.live
-        if self.live.preferences_enabled and self.live.profile.cleaning()['configured_cleaning']:
+        if self.live.preferences_enabled:
             self._attr_supported_features = self._attr_supported_features | VacuumEntityFeature.FAN_SPEED
             self._attr_fan_speed_list = list(PREFERENCE_OPTIONS['set_fan_level'])
         if self.live.maps_enabled:
-            self._attr_supported_features |= VacuumEntityFeature.SEND_COMMAND
-            if self.live.profile.cleaning()['configured_cleaning']:
-                self._attr_supported_features |= CLEAN_AREA
+            self._attr_supported_features |= VacuumEntityFeature.SEND_COMMAND | CLEAN_AREA
         identifier = f'{coordinator.client.region}:{coordinator.device_id}'
         self._attr_unique_id = f'{identifier}:cloud_vacuum'
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN,identifier)})
@@ -130,15 +128,14 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'can_resume_cleaning':self.live.base_is_fresh() and self.live.supports_command('resume') and command_allowed('resume',self.live.base)[0],
                 'stop_and_dock_supported':self.live.supports_command('dock') and 'dock' in self.live.enabled_commands,
                 'can_stop_cleaning':self.live.base_is_fresh() and self.live.supports_command('stop') and command_allowed('stop',self.live.base)[0],
-                'individual_room_preferences_enabled':self.live.maps_enabled and self.live.controls_enabled and self.live.profile.has_tanks() and self.live.profile.cleaning(self.live.capability_flags)['individual_rooms'],
-                'integration_version':VERSION,
+                'individual_room_preferences_enabled':self.live.maps_enabled and self.live.controls_enabled and self.live.profile.has_tanks(),
                 'local_plans_enabled':self.live.plans is not None,
                 'local_plans':self.live.plans.attributes() if self.live.plans else [],
                 'local_plans_error':self.live.plans.error if self.live.plans else None,
                 'capabilities':dict(self.live.capability_flags),
                 'model_profile':self.live.profile.info(self.live.capability_flags),
                 'capability_status':self.live.capability_info()['status'],
-                'start_behavior':'Resume paused or start eligible rooms' if self.live.maps_enabled and self.live.profile.cleaning()['configured_cleaning'] else 'Resume paused cleaning only',
+                'start_behavior':'Resume paused or start eligible rooms' if self.live.maps_enabled else 'Resume paused cleaning only',
                 'rooms':self.live.map_snapshot['rooms'] if self.live.map_snapshot else {},
                 'map_id':self.live.map_snapshot['map_id'] if self.live.map_snapshot else None,
                 'excluded_room_ids':self.live.map_snapshot['blocked'] if self.live.map_snapshot else []}
@@ -146,7 +143,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
     @property
     def fan_speed(self):
         value = self.live.values().get('fan_level')
-        return value if self.live.preferences_enabled and self.live.profile.cleaning()['configured_cleaning'] and value in PREFERENCE_OPTIONS['set_fan_level'] else None
+        return value if self.live.preferences_enabled and value in PREFERENCE_OPTIONS['set_fan_level'] else None
 
     async def async_set_fan_speed(self, fan_speed, **kwargs):
         await self.live.async_control('set_fan_level', fan_speed)
