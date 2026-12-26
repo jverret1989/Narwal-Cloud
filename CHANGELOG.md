@@ -1,3 +1,8 @@
+## v0.28.6 — Cloud consumable attributes
+
+- Expose `cloud_type` and `cloud_item_type` on timed maintenance entities and in downloaded diagnostics. Missing or invalid values appear as null.
+- Restart Home Assistant after updating. The first successful cloud refresh populates the attributes. No filter reset is necessary. Reset behavior is unchanged.
+
 ## v0.28.5 — Independent cloud refresh and filter capture logging
 
 - **Refresh cloud consumables** refreshes timed counters without a robot request. Before and after captures refresh cloud counters even if MQTT is unavailable.

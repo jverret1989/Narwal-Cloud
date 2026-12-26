@@ -42,6 +42,8 @@ class MaintenanceEntity(CoordinatorEntity):
             return None
         return {
             "component_code": item.code,
+            "cloud_type": item.cloud_type,
+            "cloud_item_type": item.cloud_item_type,
             "part_icon": part_icon(item.code, item.name),
             "used_hours": item.used_hours,
             "total_hours": item.total_hours,

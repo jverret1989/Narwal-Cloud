@@ -49,6 +49,8 @@ async def async_get_config_entry_diagnostics(hass, entry) -> dict[str, Any]:
         "consumables": {
             code: {
                 "name": item.name,
+                "cloud_type": item.cloud_type,
+                "cloud_item_type": item.cloud_item_type,
                 "used_hours": item.used_hours,
                 "total_hours": item.total_hours,
                 "remaining_hours": item.remaining_hours,

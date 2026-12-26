@@ -37,6 +37,13 @@ def seconds(value: Any) -> int | None:
         return None
 
 
+def consumable_type(value: Any) -> int | None:
+    """Keep numeric metadata for diagnostics only. Never infer a reset ID."""
+    if isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 10:
+        value = int(value)
+    return value if type(value) is int and 0 <= value <= 0xFFFFFFFF else None
+
+
 @dataclass(frozen=True)
 class Consumable:
     code: str
@@ -44,6 +51,8 @@ class Consumable:
     used: int
     total: int
     reset_supported: bool
+    cloud_type: int | None = None
+    cloud_item_type: int | None = None
 
     @property
     def local_filter_reset(self) -> bool:
@@ -84,7 +93,12 @@ def parse_consumables(result: Any) -> dict[str, Consumable]:
         progress = field(item, "progress_bar_switch", "progressBarSwitch") in (True, 1, "1")
         if not (isinstance(code, str) and code and isinstance(name, str) and name and progress and used is not None and total is not None and total > 0):
             continue
-        items[code] = Consumable(code, name, used, total, field(item, "reset_btn_switch", "resetBtnSwitch") in (True, 1, "1"))
+        items[code] = Consumable(
+            code, name, used, total,
+            reset_supported=field(item, "reset_btn_switch", "resetBtnSwitch") in (True, 1, "1"),
+            cloud_type=consumable_type(item.get("type")),
+            cloud_item_type=consumable_type(field(item, "item_type", "itemType")),
+        )
     if result and not items:
         raise CloudError("Consumables", "no_valid_counters")
     return items
