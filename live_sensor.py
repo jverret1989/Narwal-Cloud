@@ -63,6 +63,8 @@ class LiveSensor(SensorEntity):
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         self.async_on_remove(self.live.add_listener(self.async_write_ha_state))
+        if self.key == "filter_probe":
+            self.async_on_remove(self.live.coordinator.async_add_listener(self.async_write_ha_state))
 
     @property
     def native_value(self):
@@ -79,7 +81,8 @@ class LiveSensor(SensorEntity):
     @property
     def extra_state_attributes(self):
         if self.key == "filter_probe":
-            return dict(self.live.coordinator.filter_probe)
+            return {**self.live.coordinator.filter_probe,
+                    "cloud_inventory": self.live.coordinator.client.inventory_for_sensor()}
         if self.key == "capabilities":
             return self.live.capability_info()
         values = self.live.values()

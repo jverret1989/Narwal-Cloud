@@ -5,6 +5,8 @@ nadavbau/narwal-integration's cloud client (MIT projects).
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any
@@ -42,6 +44,72 @@ def consumable_type(value: Any) -> int | None:
     if isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 10:
         value = int(value)
     return value if type(value) is int and 0 <= value <= 0xFFFFFFFF else None
+
+
+# Diagnostic observations only. Do not turn any of these values into commands.
+_PART_FIELDS = frozenset({
+    "type", "itemtype", "recordtype", "consumabletype", "consumablestype",
+    "maintaintype", "maintainitem", "maintainitems", "maintenanceitem",
+    "replaceitem", "replaceitems", "resettype", "resetitem", "resetcode",
+    "itemcode", "componenttype", "parttype", "cleaningtype",
+})
+
+
+def consumable_inventory(envelope: list[str], rows: list, timed: dict) -> dict:
+    """Describe the response without retaining arbitrary values, URLs or text."""
+    paths = set()
+    truncated = len(rows) > 32 or len(envelope) > 32
+    budget = 2048
+
+    def inspect(value, path, numbers, depth=0):
+        nonlocal truncated, budget
+        if not isinstance(value, (dict, list)):
+            return
+        if depth >= 5:
+            truncated = True
+            return
+        entries = value.items() if isinstance(value, dict) else enumerate(value)
+        for key, child in entries:
+            if budget <= 0:
+                truncated = True
+                break
+            budget -= 1
+            if isinstance(key, int):
+                inspect(child, path + "[]", numbers, depth + 1)
+                continue
+            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,47}", key):
+                truncated = True
+                continue
+            name = path + "." + key if path else key
+            if len(name) > 96 or (len(paths) >= 96 and name not in paths):
+                truncated = True
+                continue
+            paths.add(name)
+            if key.replace("_", "").lower() in _PART_FIELDS:
+                values = child if isinstance(child, list) else [child]
+                if len(values) > 16:
+                    truncated = True
+                for raw in values[:16]:
+                    number = consumable_type(raw)
+                    if number is not None and number <= 65535:
+                        found = numbers.setdefault(name, [])
+                        if number not in found:
+                            found.append(number)
+            inspect(child, name, numbers, depth + 1)
+
+    parts = []
+    for row in rows[:32]:
+        if not isinstance(row, dict):
+            truncated = True
+            continue
+        code = field(row, "consumables_code", "consumablesCode")
+        numbers = {}
+        inspect(row, "", numbers)
+        # Only repeat identifiers already exposed by the timed HA entities.
+        parts.append({"component_code": code if isinstance(code, str) and code in timed else None,
+                      "numbers": numbers})
+    return {"response_fields": sorted(envelope[:32]), "row_count": len(rows),
+            "row_fields": sorted(paths), "parts": parts, "truncated": truncated}
 
 
 @dataclass(frozen=True)
@@ -123,6 +191,8 @@ class CloudClient:
         self.read_retries = 0
         self.request_failures = 0
         self.last_request_error = None
+        self.consumable_inventory = {}
+        self._consumable_fields = []
         self._auth_retry_after = 0.0
         self._auth_error_code = "unknown"
 
@@ -144,7 +214,11 @@ class CloudClient:
             if data.get("msg") == "access token error":
                 code = "token_error"
             raise CloudError(stage, code if isinstance(code, int) or code == "token_error" else "unknown")
-        return data.get("result")
+        result = data.get("result")
+        if path == CONSUMABLES_PATH and isinstance(result, list):
+            # Only field names from the envelope, never authentication data.
+            self._consumable_fields = [k for k in data if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,47}", k)][:33]
+        return result
 
     async def login(self, *, expected_generation=None) -> None:
         """Coalesce concurrent refreshes for the same expired credential."""
@@ -217,7 +291,15 @@ class CloudClient:
 
     async def consumables(self, device_id: str, product_id: str) -> dict[str, Consumable]:
         result = await self._read(CONSUMABLES_PATH, "Consumables", {"deviceId": device_id, "productId": product_id})
-        return parse_consumables(result)
+        items = parse_consumables(result)
+        self.consumable_inventory = consumable_inventory(self._consumable_fields, result, items)
+        return items
+
+    def inventory_for_sensor(self):
+        """Leave oversized reports in downloadable diagnostics only."""
+        if len(json.dumps(self.consumable_inventory)) > 8192:
+            return {"see_downloaded_diagnostics": True}
+        return self.consumable_inventory
 
     async def history_records(self, device_id, product_id):
         return await self._read('/sweeper-map-scheme-app-server/v2/work_record/all', 'History records', query={'deviceId':device_id,'productId':product_id,'pageNum':1,'pageSize':10})

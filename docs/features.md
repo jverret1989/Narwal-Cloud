@@ -2,7 +2,7 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.28.6. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.28.7. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
@@ -35,6 +35,8 @@ The Dock tab lists station bag and dust box readings separately. With fresh live
 For the Base Station Replaceable Cleaning Filter, **Reset in HA** restarts the reminder after cleaning using the current cloud usage as a baseline. This only changes Home Assistant. It needs maintenance resets enabled and a successful cloud refresh. The reminder advances when Narwal reports more usage. If the cloud counter stops increasing or you want to clear the Narwal app reminder, reset it in the Narwal app. A cloud reading below the saved baseline clears the local adjustment.
 
 ### Station filter diagnostics
+
+After a successful cloud refresh, **Station filter diagnostics** includes a `cloud_inventory` attribute. It lists response field names and selected numeric values from up to 32 consumable rows, including untimed parts. Only timed parts include a component code. Check `truncated` for collection limits. If `see_downloaded_diagnostics` is true, use the integration diagnostics download to view the inventory. No reset or before/after capture is needed.
 
 Timed maintenance entities and downloaded diagnostics include `cloud_type` and `cloud_item_type` alongside the component code. Missing or invalid values appear as null. These attributes are for comparison only and do not determine reset commands.
 

@@ -46,6 +46,7 @@ async def async_get_config_entry_diagnostics(hass, entry) -> dict[str, Any]:
         },
         "live_status": coordinator.live.diagnostics() if coordinator.live else {"enabled": False},
         "station_filter_diagnostics": coordinator.filter_probe,
+        "cloud_inventory": coordinator.client.consumable_inventory,
         "consumables": {
             code: {
                 "name": item.name,

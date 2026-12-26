@@ -1,3 +1,8 @@
+## v0.28.7 — Cloud consumables inventory
+
+- Add `cloud_inventory` to Station filter diagnostics and downloaded integration diagnostics. The inventory includes nested field names and selected numeric metadata for timed and untimed parts.
+- Reuse the existing cloud refresh. No extra requests, reset commands or changes to saved captures.
+
 ## v0.28.6 — Cloud consumable attributes
 
 - Expose `cloud_type` and `cloud_item_type` on timed maintenance entities and in downloaded diagnostics. Missing or invalid values appear as null.
