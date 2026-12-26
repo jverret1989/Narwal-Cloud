@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.23.2 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.3 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -73,7 +73,11 @@ class NarwalCloudCard extends HTMLElement {
   _el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=String(text);return e;}
   _buttonMap(){return this._hass?.states?.[this._config?.entity]?.attributes?.card_buttons||{};}
   _ref(key){return this._config?.[key]||(NARWAL_BUTTON_FIELDS.includes(key)?this._buttonMap()[key]:undefined);}
-  _resetRef(part){return part.reset_entity||this._buttonMap().resets?.[part.entity];}
+  _resetRef(part){
+    const discovered=this._buttonMap().resets?.[part.entity];
+    if(this._hass?.states?.[part.entity]?.attributes?.local_filter_reset)return discovered;
+    return part.reset_entity||discovered;
+  }
   _state(key){return this._hass?.states?.[this._ref(key)];}
   _buttonAvailable(s){return !!s&&s.state!=='unavailable';}
   _sensor(key){const s=this._state(key);return this._available(s)?s.state:null;}
@@ -356,7 +360,11 @@ class NarwalCloudCard extends HTMLElement {
       }
       row.append(body);
       const reset=this._resetRef(x);
-      if(reset)row.append(this._button('Reset','link',()=>this._call('button','press',reset,{},'Reset only after replacing the part. Continue?'),!this._buttonAvailable(this._hass.states[reset])));
+      if(reset){
+        const local=attrs.local_filter_reset;
+        const prompt=local?'After cleaning the station filter, restart its reminder in Home Assistant only? The Narwal app counter will stay unchanged.':'Reset only after replacing the part. Continue?';
+        row.append(this._button(local?'Reset in HA':'Reset','link',()=>this._call('button','press',reset,{},prompt),!this._buttonAvailable(this._hass.states[reset])));
+      }
       panel.append(row);
     }
     if(!this._config.maintenance?.length)panel.append(this._el('div','empty','Configure maintenance sensors to show parts and remaining life.'));
@@ -369,7 +377,7 @@ class NarwalCloudCard extends HTMLElement {
       messages.push('Station bag reported as '+a.station_bag_status.toLowerCase()+'. Check the fit of the dock dust bin and bag.');
     if(['Not installed','Abnormal'].includes(a.dust_box_state))
       messages.push('Dust box reported as '+a.dust_box_state.toLowerCase()+'. Check that the dust box is seated correctly.');
-    if(a.reported_error_codes && a.reported_error_codes!=='None reported')
+    if(a.reported_error_codes && !['None reported','Unidentified entries'].includes(a.reported_error_codes))
       messages.push('Robot or station error: '+a.reported_error_codes);
     return messages;
   }
@@ -414,7 +422,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.2'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.3'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));

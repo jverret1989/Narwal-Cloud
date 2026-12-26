@@ -112,6 +112,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
             data=list((coordinator.data or {}).values())
             new=[]
             for item in data:
+                if item.local_filter_reset and item.code not in known:
+                    known.add(item.code)
+                    new.append(FilterReminderButton(coordinator, item))
+                    continue
                 enum=reset_item(item)
                 if enum is not None and item.code not in known and sum(reset_item(x)==enum for x in data)==1:
                     known.add(item.code)
@@ -154,6 +158,27 @@ class MapRefreshButton(StationButton):
         return self.live.ready and MAP_TOPIC+'/response' in self.live.control_subscriptions
     async def async_press(self):
         await self.live.async_fetch_map()
+
+class FilterReminderButton(StationButton):
+    def __init__(self, coordinator, item):
+        super().__init__(coordinator, 'filter_reminder:'+item.code,
+                         'Reset '+item.name+' reminder in Home Assistant', 'mdi:restore')
+        self.coordinator = coordinator
+        self.item_code = item.code
+
+    @property
+    def available(self):
+        item = self.coordinator.maintenance_item(self.item_code)
+        return bool(self.live.resets_enabled and self.coordinator.last_update_success
+                    and item and item.local_filter_reset and item.used > 0)
+
+    async def async_press(self):
+        await self.coordinator.async_reset_filter(self.item_code)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.async_add_listener(self.async_write_ha_state))
+
 
 class ResetButton(StationButton):
     def __init__(self,c,item,enum):

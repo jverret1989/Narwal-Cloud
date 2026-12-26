@@ -29,7 +29,7 @@ class MaintenanceEntity(CoordinatorEntity):
 
     @property
     def item(self):
-        return (self.coordinator.data or {}).get(self.code)
+        return self.coordinator.maintenance_item(self.code)
 
     @property
     def available(self):
@@ -48,7 +48,8 @@ class MaintenanceEntity(CoordinatorEntity):
             "remaining_hours": item.remaining_hours,
             "remaining_percent": item.remaining_percent,
             "reset_supported": item.reset_supported,
-            "source": "Narwal cloud",
+            "source": "Home Assistant reminder" if item.local_filter_reset and self.code in self.coordinator.filter_offsets else "Narwal cloud",
+            "local_filter_reset": item.local_filter_reset,
             "refresh_interval_minutes": self.coordinator.refresh_minutes,
             "last_success_at": self.coordinator.last_success_at.isoformat() if self.coordinator.last_success_at else None,
             "last_error": self.coordinator.last_error,

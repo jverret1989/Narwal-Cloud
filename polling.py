@@ -8,9 +8,9 @@ def polling_policy(base, failures=0):
     station = station_activity(base)
     if task in (2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 16, 17) and task_code(base, 2) != 1:
         mode, interval = 'Active', 5
-    elif station == 'Washing mop' or task == 19:
+    elif station in ('Washing mop', 'Emptying dustbin'):
         mode, interval = 'Station activity', 15
-    elif station in ('Drying mop', 'Drying station bag', 'Drying dust bag'):
+    elif station in ('Drying mop', 'Drying station bag', 'Drying dust bag', 'Drying dock dust bag'):
         mode, interval = 'Drying', 30
     elif task == 1 and base.get('charging_status_code') == 4:
         mode, interval = 'Fully charged', 120

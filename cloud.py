@@ -46,6 +46,10 @@ class Consumable:
     reset_supported: bool
 
     @property
+    def local_filter_reset(self) -> bool:
+        return self.reset_supported and self.name.strip().casefold() == "base station replaceable cleaning filter"
+
+    @property
     def remaining_hours(self) -> float:
         return round(max(self.total - self.used, 0) / 3600, 2)
 

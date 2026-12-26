@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from dataclasses import replace
 import logging
 
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -36,6 +39,31 @@ class MaintenanceCoordinator(DataUpdateCoordinator):
         self.last_error: str | None = None
         self.consecutive_failures = 0
         self.failed_updates = 0
+        self.filter_store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.filter")
+        self.filter_offsets = {}
+
+    async def _async_setup(self):
+        self.filter_offsets = await self.filter_store.async_load() or {}
+
+    def maintenance_item(self, code):
+        item = (self.data or {}).get(code)
+        if not item or not item.local_filter_reset:
+            return item
+        baseline = self.filter_offsets.get(code, 0)
+        return replace(item, used=item.used - baseline) if 0 < baseline <= item.used else item
+
+    async def async_reset_filter(self, code):
+        """Restart only the HA reminder. Never send an unverified MQTT target."""
+        async with self.live.control_lock:
+            await self.async_refresh()
+            item = self.maintenance_item(code)
+            if not (self.live.resets_enabled and self.last_update_success and item
+                    and item.local_filter_reset and item.used > 0):
+                raise HomeAssistantError("No fresh station filter usage to reset.")
+            offsets = {**self.filter_offsets, code: self.data[code].used}
+            await self.filter_store.async_save(offsets)
+            self.filter_offsets = offsets
+            self.async_update_listeners()
 
     async def _async_update_data(self):
         try:
@@ -51,4 +79,10 @@ class MaintenanceCoordinator(DataUpdateCoordinator):
         self.consecutive_failures = 0
         self.update_interval = timedelta(minutes=self.refresh_minutes)
         self.last_success_at = dt_util.utcnow()
+        # An app reset starts a new cloud cycle. Discard the old local baseline.
+        offsets = {code: value for code, value in self.filter_offsets.items()
+                   if code not in data or data[code].used >= value}
+        if offsets != self.filter_offsets:
+            await self.filter_store.async_save(offsets)
+            self.filter_offsets = offsets
         return data

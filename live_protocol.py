@@ -121,7 +121,20 @@ def decode_status(topic, data):
                     out['parallel_tasks'].append(t)
                 elif raw:
                     out['parallel_task_unknown'] = True
-        # V2 fields 46/48 are not decoded; don't assume they represent activity.
+        # Flow 2 task list (sjmotew/NarwalIntegration docs/PROTOCOL.md).
+        # A paused background task must not override an active primary task.
+        for wire, raw in f.get(48, []):
+            if wire != 2:
+                continue
+            try:
+                for kind, entry in fields(raw).get(1, []):
+                    if kind != 2:
+                        continue
+                    task_fields = fields(entry)
+                    if any(w == 2 for w, _ in task_fields.get(10, [])):
+                        out['bag_drying'] = (0, 1) not in task_fields.get(1, [])
+            except ValueError:
+                continue  # Unknown extensions should not discard base telemetry.
 
     else:
         number(1, 'working_progress_raw', 5)
@@ -194,6 +207,10 @@ def task_code(data, key):
 def enum_label(mapping, value):
     return None if value is None else mapping.get(value, f'Unknown ({value})')
 
+def bag_drying(data):
+    return data.get('bag_drying', task_code(data, 18) == 4)
+
+
 def base_values(data):
     result = {key.removesuffix('_code'): enum_label(mapping, data.get(key)) for key, mapping in ENUMS.items()}
     result['battery_percentage'] = data.get('battery_percentage')
@@ -201,6 +218,8 @@ def base_values(data):
         result['battery_percentage'] = None
     task = task_code(data, 1)
     state = enum_label(TASK, task)
+    if task == 19 and bag_drying(data):
+        state = 'Drying dock dust bag'
     if task == 14 and task_code(data,12) is not None:
         state = enum_label(WASH, task_code(data,12))
     if task_code(data,2) == 1:
@@ -228,6 +247,8 @@ def base_values(data):
 
 def station_activity(base):
     task, wash = task_code(base,1), task_code(base,12)
+    if task in (1, 19) and bag_drying(base):
+        return 'Drying dock dust bag'
     if task == 14:
         return enum_label(WASH, wash) if wash in WASH else None
     if task in (19,20):

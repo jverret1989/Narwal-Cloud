@@ -87,3 +87,4 @@ async def async_remove_entry(hass, entry):
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.map').async_remove()
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.plans').async_remove()
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.automation').async_remove()
+    await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.filter').async_remove()

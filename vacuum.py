@@ -99,10 +99,11 @@ class NarwalCloudVacuum(StateVacuumEntity):
             items = list((self._coordinator.data or {}).values())
             for item in items:
                 enum = reset_item(item)
-                if enum is None or sum(reset_item(x) == enum for x in items) != 1:
+                if not item.local_filter_reset and (enum is None or sum(reset_item(x) == enum for x in items) != 1):
                     continue
                 sensor = entity_id('sensor', ':' + item.code + ':remaining_percent')
-                button = entity_id('button', ':station:reset:' + item.code)
+                action = 'filter_reminder' if item.local_filter_reset else 'reset'
+                button = entity_id('button', f':station:{action}:' + item.code)
                 if sensor and button:
                     resets[sensor] = button
         result['resets'] = resets

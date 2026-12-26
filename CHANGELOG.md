@@ -1,3 +1,9 @@
+## v0.28.3 — Dock activity and station filter reminder (card v0.23.3)
+
+- Keep unidentified error entries in diagnostics without raising a dashboard alarm. Continue showing numbered errors and installation warnings.
+- Recognize [Flow 2 dust bag drying signals](https://github.com/sjmotew/NarwalIntegration/blob/master/docs/PROTOCOL.md) when the primary task otherwise indicates emptying.
+- Add **Reset in HA** for the Base Station Replaceable Cleaning Filter. This local reminder follows cloud usage and does not write to Narwal or change the separate Dust Bin Filter.
+
 ## v0.28.2 — Parts photos and live fault warnings (card v0.23.2)
 
 - Show photos for recognized parts, orange remaining life at 20% or below and a red maintenance reminder at zero.

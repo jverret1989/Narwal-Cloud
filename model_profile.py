@@ -2,7 +2,7 @@
 Absence is unknown, not unsupported; only directly matching feature flags deny.
 Observed capabilities are monotonic for this runtime, not availability guarantees.
 """
-from .live_protocol import task_code
+from .live_protocol import task_code, bag_drying
 from .cleaning_profile import cleaning_profile
 
 OPTIONAL_SENSORS = {
@@ -37,7 +37,7 @@ class ModelProfile:
         parallel = base.get('parallel_wash_statuses', [])
         self.drying_observed |= wash == 4 or 4 in parallel
         self.washing_observed |= wash == 3 or 3 in parallel
-        self.emptying_observed |= task == 19 or 19 in base.get('parallel_tasks', [])
+        self.emptying_observed |= not bag_drying(base) and (task == 19 or 19 in base.get('parallel_tasks', []))
 
     def has_tanks(self):
         return {'clean_water_tank_code','dirty_water_tank_code'} <= self.tank_codes_observed
