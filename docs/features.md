@@ -2,7 +2,7 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.28.4. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.28.5. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
@@ -37,6 +37,8 @@ For the Base Station Replaceable Cleaning Filter, **Reset in HA** restarts the r
 ### Station filter diagnostics
 
 Enable live MQTT and open the Narwal device in Home Assistant. The capture buttons under Diagnostics only request readings. The maintenance reset option is unnecessary.
+
+Use **Refresh cloud consumables** for a cloud-only update, even when the MQTT connection is down. Both capture buttons also refresh the cloud first. **Station filter diagnostics** shows progress and the last result. Its `last_attempt` attribute includes timestamps, cloud and MQTT outcomes, and any partial readings. A failed MQTT request never counts as an empty maintenance list. After an app reset, retry only **Capture filter after app reset** if needed. Saved v0.28.4 baselines still work.
 
 1. While the Base Station Replaceable Cleaning Filter is due, press **Capture filter before app reset**. Wait for **Station filter diagnostics** to show **Before captured**. If it fails, keep the counter unchanged.
 2. After servicing the filter, reset only that item in the Narwal app. Leave the Dust Bin Filter and **Reset in HA** alone.

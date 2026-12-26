@@ -1,3 +1,9 @@
+## v0.28.5 — Independent cloud refresh and filter capture logging
+
+- **Refresh cloud consumables** refreshes timed counters without a robot request. Before and after captures refresh cloud counters even if MQTT is unavailable.
+- **Station filter diagnostics** reports progress, timestamps, separate cloud and MQTT results, and unmatched reply counts. Failed captures log a warning and preserve the last complete snapshots.
+- Existing v0.28.4 baselines remain valid. If you already reset the filter in the app, repeat only **Capture filter after app reset**.
+
 ## v0.28.4 — Read-only station filter diagnostics
 
 - With live MQTT enabled, the device exposes two capture buttons and a Station filter diagnostics sensor. Compare maintenance and replacement IDs with fresh cloud usage before and after a manual reset in the Narwal app. See [capture instructions](docs/features.md#station-filter-diagnostics).

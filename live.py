@@ -216,6 +216,8 @@ class LiveStatus:
             self.control_responses.add(RESET_TOPIC+'/response')
         self.control_subscriptions = set()
         self.control_lock = asyncio.Lock()
+        self.filter_capture_lock = asyncio.Lock()
+        self.filter_unmatched_replies = 0
         self.control_pending = None
         self.control_last_result = None
         self._active_job = None
@@ -567,6 +569,8 @@ class LiveStatus:
             return
         if self.control_pending is not None:
             expected_topic, expected_corr, future = self.control_pending
+            if topic == expected_topic == INFO_TOPIC + "/response" and corr != expected_corr:
+                self.filter_unmatched_replies += 1
             if topic == expected_topic and corr == expected_corr and not future.done():
                 if topic == INFO_TOPIC + '/response':
                     future.set_result(payload)
@@ -1252,43 +1256,111 @@ class LiveStatus:
         return await self.async_start_clean()
 
     async def async_capture_filter(self, phase):
-        """Only a user-initiated read. Preserve the baseline across failed retries."""
-        coordinator = self.coordinator
-        if self.control_lock.locked():
-            raise HomeAssistantError("Robot communication is busy. Try the capture again shortly.")
-        async with self.control_lock:
+        """Keep partial reads separate from the last complete before/after pair."""
+        if self.filter_capture_lock.locked():
+            _LOGGER.warning("Station filter %s skipped: another capture is running", phase)
+            raise HomeAssistantError("A filter capture is already running.")
+        async with self.filter_capture_lock:
+            coordinator = self.coordinator
             previous = coordinator.filter_probe
             before = previous.get("before")
-            if phase not in ("before", "after") or (phase == "after" and not before):
+            if phase not in ("before", "after", "cloud") or (phase == "after" and not before):
                 raise HomeAssistantError("Capture the filter before the app reset first.")
             if phase == "before" and before and not previous.get("changes", {}).get("filter_decreased"):
                 raise HomeAssistantError("A baseline is already saved. Use Capture after instead.")
-            raw = await self._exchange(INFO_TOPIC)
-            try:
-                attention = decode_attention(raw)
-            except ValueError:
-                coordinator.filter_probe = {**previous, "status": "Unknown reply format",
-                                            "reply_shape": reply_shape(raw)}
+
+            attempt = {"phase": phase, "started_at": datetime.now(timezone.utc).isoformat(),
+                       "cloud": "Refreshing", "mqtt": "Not requested" if phase == "cloud" else "Pending"}
+
+            def publish(status):
+                coordinator.filter_probe = {**previous, "status": status, "last_attempt": dict(attempt)}
                 self.notify()
-                raise HomeAssistantError("Unrecognized maintenance reply. Keep the filter unchanged.") from None
-            await coordinator.async_refresh()
-            if not coordinator.last_update_success:
-                raise HomeAssistantError("Cloud counters unavailable. No capture saved.")
+
+            _LOGGER.info("Station filter %s: refreshing cloud counters", phase)
+            publish("Refreshing cloud counters")
+            current = None
             try:
-                current = snapshot(coordinator.data, attention, datetime.now(timezone.utc).isoformat())
-                if phase == "before":
-                    if not current["filter_used_seconds"] or not any(attention.values()):
-                        raise HomeAssistantError("No usage or pending maintenance IDs. Do not reset yet.")
-                    report = {"status": "Before captured", "before": current}
+                last = coordinator.last_success_at
+                await coordinator.async_refresh()
+                if not coordinator.last_update_success or coordinator.last_success_at == last:
+                    attempt["cloud"] = "No fresh cloud counters"
+                    attempt["cloud_error"] = coordinator.last_error
                 else:
-                    delta = compare(before, current)
-                    report = {"status": "Filter usage decreased" if delta["filter_decreased"] else "Waiting for cloud reset",
-                              "before": before, "after": current, "changes": delta}
+                    attempt["cloud"] = "Updated"
+                    current = snapshot(coordinator.data, {}, coordinator.last_success_at.isoformat())
+                    attempt["cloud_snapshot"] = current
+                    if before and before["filter_code"] == current["filter_code"]:
+                        attempt["cloud_filter_decreased"] = current["filter_used_seconds"] < before["filter_used_seconds"]
             except ValueError:
-                raise HomeAssistantError("Could not match a unique station cleaning filter.") from None
-            await coordinator.probe_store.async_save(report)
+                attempt["cloud_error"] = "Cannot identify station filter"
+            except Exception as err:
+                attempt["cloud"] = "Refresh failed: " + type(err).__name__
+
+            attention = None
+            if phase != "cloud":
+                attempt["mqtt"] = "Requesting"
+                publish("Reading robot maintenance IDs")
+                _LOGGER.info("Station filter %s: cloud=%s, reading MQTT", phase, attempt["cloud"])
+                if not self.ready:
+                    attempt["mqtt"] = "Disconnected"
+                elif INFO_TOPIC + "/response" not in self.control_subscriptions:
+                    attempt["mqtt"] = "Response subscription unavailable"
+                elif self.control_lock.locked():
+                    attempt["mqtt"] = "Robot communication busy"
+                else:
+                    unmatched = self.filter_unmatched_replies
+                    try:
+                        async with self.control_lock:
+                            raw = await self._exchange(INFO_TOPIC)
+                        attempt["reply_shape"] = reply_shape(raw)
+                        attention = decode_attention(raw)
+                        attempt["mqtt"] = "Decoded"
+                        attempt["attention"] = attention
+                    except ValueError:
+                        attempt["mqtt"] = "Unrecognized maintenance reply"
+                    except HomeAssistantError as err:
+                        attempt["mqtt"] = ("No matching reply" if str(err).startswith("No matching")
+                                           else "Request failed or disconnected")
+                    except Exception as err:
+                        attempt["mqtt"] = "Read failed: " + type(err).__name__
+                    attempt["unmatched_replies"] = self.filter_unmatched_replies - unmatched
+
+            report = dict(previous)
+            if attempt["cloud"] != "Updated":
+                status = "Cloud refresh failed"
+            elif phase == "cloud":
+                status = "Cloud refreshed"
+            elif not current:
+                status = "Cannot identify station filter"
+            elif attention is None:
+                status = "Cloud updated, MQTT failed"
+            elif phase == "before":
+                if current["filter_used_seconds"] and any(attention.values()):
+                    report = {"before": {**current, **attention}}
+                    status = "Before captured"
+                else:
+                    status = "No usage or pending IDs"
+            elif before["filter_code"] != current["filter_code"]:
+                status = "Station filter changed"
+            else:
+                after = {**current, **attention}
+                delta = compare(before, after)
+                report.update(after=after, changes=delta)
+                status = "Filter usage decreased" if delta["filter_decreased"] else "Waiting for cloud reset"
+
+            attempt["finished_at"] = datetime.now(timezone.utc).isoformat()
+            report.update(status=status, last_attempt=attempt)
+            try:
+                await coordinator.probe_store.async_save(report)
+            except Exception as err:
+                _LOGGER.error("Station filter %s: storage failed (%s)", phase, type(err).__name__)
+                publish("Capture storage failed")
+                raise HomeAssistantError("Filter report could not be saved. Previous baseline retained.") from None
             coordinator.filter_probe = report
             self.notify()
+            log = _LOGGER.info if status in ("Cloud refreshed", "Before captured", "Filter usage decreased",
+                                              "Waiting for cloud reset") else _LOGGER.warning
+            log("Station filter %s: %s (cloud=%s, MQTT=%s)", phase, status, attempt["cloud"], attempt["mqtt"])
 
     @single_flight(action_key)
     async def async_reset(self, item_code, expected_enum):
