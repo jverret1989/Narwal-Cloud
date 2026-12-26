@@ -1,3 +1,8 @@
+## v0.28.2 — Parts photos and live fault warnings (card v0.23.2)
+
+- Show photos for recognized parts, orange remaining life at 20% or below and a red maintenance reminder at zero.
+- Show fresh station bag and dust box warnings and robot or station error codes across card tabs. Flow 2 physical detection remains unverified. No changes to commands or resets.
+
 ## v0.28.1 — Card picker preview (card v0.23.1)
 
 - Enable the native Home Assistant card-picker preview. An unconfigured card displays an embedded, non-interactive sample screenshot with a fictional floor map and setup guidance, without an entity or external requests. The card registration includes a GitHub documentation link. Configured cards retain the live dashboard, including v0.28.0 adaptive profiles and unknown-model safeguards. No robot command, schedule, storage or YAML changes. Restart Home Assistant and refresh the frontend after upgrading.

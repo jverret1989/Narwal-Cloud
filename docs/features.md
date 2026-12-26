@@ -2,7 +2,7 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.28.1. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.28.2. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
@@ -27,6 +27,10 @@ Select Zones on a supported current map. Draw a rectangle within one eligible un
 ## Base station and maintenance
 
 Use Dock to view station activity and water tank/contact status. Enable base station controls to use wash, dry, wash and dry, or empty dustbin when supported and ready. The station must meet idle/docked and other readiness checks. Washing needs normal tanks; inspect bag/tanks before starting. The Parts tab shows cloud timed consumables; HA additionally exposes used/remaining hours, remaining percent and due indicators. Enable maintenance reset only if needed. Reset mappings are limited to unambiguous supported parts (such as certain bags, filters and brushes); unsupported parts have no reset button. Physically replace first, then confirm reset and verify counter read-back. Direct HA button presses may bypass the card confirmation dialog.
+
+The Parts tab uses photos for recognized parts and icons for other parts. The bar turns orange at 20% remaining or below. At 0%, the empty track turns red and the row says **Maintenance due**. These thresholds apply to the timed counters only.
+
+The Dock tab lists station bag and dust box readings separately. With fresh live status, the card displays installation or abnormal readings and reported error codes across tabs. The Flow 2 station bag reading can be unreliable. If a dock issue is missing or persists after reseating, compare **Station bag status**, **Dust box status** and **Reported robot and station error codes** during the fault and after it clears.
 
 ## History and reporting
 

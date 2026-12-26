@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.23.1 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.2 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -304,7 +304,75 @@ class NarwalCloudCard extends HTMLElement {
     const maxA=Math.max(1,...period.bins.map(b=>b.area.value*factor)),maxD=Math.max(1,...period.bins.map(b=>b.duration.value/3600));const svg=this._svg('svg',{viewBox:'0 0 360 168',class:'history-chart',role:'img','aria-label':'Area and duration grouped bar chart; separate scales'});const top=21,height=120,left=28,right=332,step=(right-left)/period.bins.length,bw=Math.min(11,step*.35);for(let i=0;i<=4;i++){const y=top+height*i/4;svg.append(this._svg('line',{x1:left,y1:y,x2:right,y2:y,stroke:'currentColor',opacity:.13,'stroke-dasharray':'3 3'}));}svg.append(this._svg('text',{x:left,y:12,'font-size':10,fill:'currentColor'},`${num(maxA)} ${unit}`),this._svg('text',{x:right,y:12,'font-size':10,fill:'currentColor','text-anchor':'end'},`${num(maxD)} h`));period.bins.forEach((b,i)=>{const x=left+step*(i+.5);for(const [n,t,max,f,color,dx] of [['Area',b.area,maxA,factor,'#626fe8',-bw-1],['Duration',b.duration,maxD,1/3600,'#66cdb6',1]]){if(!t.count)continue;const value=t.value*f, bh=value/max*height;const bar=this._svg('rect',{x:x+dx,y:top+height-bh,width:bw,height:bh,rx:Math.min(3,bw/2),fill:color});bar.append(this._svg('title',{},`${b.label}: ${n} ${num(value)} ${n==='Area'?unit:'h'}; ${b.count} session(s)`));svg.append(bar);}if(period.bins.length<=12||i%5===0||i===period.bins.length-1)svg.append(this._svg('text',{x,y:157,'text-anchor':'middle','font-size':9,fill:'currentColor',opacity:.72},b.label));});box.append(svg,this._el('small','',period.count?(native?`${daily?'Cloud daily summaries':'Retained cloud records'} · separate axes for area and time.`:`${period.partial} partial record(s). Area and duration use separate axes; missing observations are not zero.`):'No data returned for this period.'));panel.append(box);
     panel.append(...extras);const recordBox=this._el('div');const periodRecords=detailRows.filter(r=>{const d=this._historyDay(r);return d>=period.start&&d<period.end;});const recordWindow=this._el('div','history-record-window');recordWindow.dataset.period=`${period.start.toISOString()}:${period.end.toISOString()}`;recordWindow.setAttribute('role','region');recordWindow.setAttribute('aria-label','Scrollable task records');recordWindow.tabIndex=periodRecords.length>2?0:-1;for(const r of [...periodRecords].reverse()){const item=this._el('div','record');const t=this._historyTotals([r]);item.append(this._el('strong','',new Date(r.ended_at).toLocaleString()),this._el('small','',`${area(t.area)} · ${duration(t.duration)}${r.partial?' · Partial':''}`),this._el('small','',native?this._nativeRecordNote(r):'Completion not verified'));if(native&&r.rooms?.length)item.append(this._el('small','','Assigned rooms: '+r.rooms.join(' → ')));recordWindow.append(item);}if(periodRecords.length){recordBox.append(recordWindow);if(periodRecords.length>2)recordBox.append(this._el('small','history-scroll-hint',`${periodRecords.length} records · Scroll to view more`));}else recordBox.append(this._el('small','history-date','No detailed records available'));panel.append(this._accordion('task-records','Task records',`${periodRecords.length} records`,recordBox),this._el('small','history-note',native?`Charts use ${daily?'Narwal daily summaries (cloud calendar dates)':'retained detailed records (Home Assistant end dates)'}. ${records.length} detailed records cached; older detail may not be available. Cloud and local history are not added together.`:`Charts cover ${rows.length} retained records${Array.isArray(h.attributes.chart_sessions)?' (up to 100)':' (last 10; update integration for all retained records)'}. Calendar buckets use the Home Assistant time zone and session end date. Older or missed sessions are not included.`));return panel;}
   _nativeRecordNote(r){const mins=r.wall_seconds==null?null:Math.round(r.wall_seconds/60);return [mins==null?null:`Total elapsed ${mins} min`,r.error_code==null?null:`Error code ${r.error_code}`,r.record_status==null?null:`Record status ${r.record_status} (completion mapping unverified)`].filter(Boolean).join(" · ")||"Completion not verified";}
-  _maintenance(){const panel=this._el('div','panel');panel.append(this._el('h2','','Parts and consumables'));for(const x of this._config.maintenance||[]){const state=this._hass.states[x.entity];const attrs=state?.attributes||{};const available=this._available(state);const v=available?Number(attrs.remaining_percent??state.state):NaN;const hours=available?attrs.remaining_hours:null;const row=this._el('div','part');const icon=this._el('ha-icon');icon.setAttribute('icon',narwalPartIcon(x.name||attrs.friendly_name||x.entity,attrs.component_code,x.icon,attrs.part_icon));row.append(icon);const body=this._el('div','part-body');body.append(this._el('strong','',x.name||attrs.friendly_name||x.entity),this._el('small','',Number.isFinite(v)?`${Math.round(v)}% remaining${typeof hours==='number'?' · '+Math.round(hours)+' h':''}`:'Unavailable'));if(Number.isFinite(v)){const bar=this._el('div','progress');const fill=this._el('div');fill.style.width=`${Math.max(0,Math.min(100,v))}%`;bar.append(fill);body.append(bar);}row.append(body);const reset=this._resetRef(x);if(reset)row.append(this._button('Reset','link',()=>this._call('button','press',reset,{},'Reset only after replacing the part. Continue?'),!this._buttonAvailable(this._hass.states[reset])));panel.append(row);}if(!this._config.maintenance?.length)panel.append(this._el('div','empty','Configure maintenance sensors to show parts and remaining life.'));return panel;}
+  _partImage(x,attrs) {
+    const icon=this._el('ha-icon');
+    icon.setAttribute('icon',narwalPartIcon(x.name||attrs.friendly_name||x.entity,attrs.component_code,x.icon,attrs.part_icon));
+    const name=[x.name,attrs.friendly_name,attrs.component_code].join(' ').toLowerCase().replace(/[^a-z0-9]+/g,' ');
+    // Centers in the supplied 699 x 1556 reference sheets. Clip a 140 x 110 window.
+    const match=[
+      [/station (?:replaceable )?(?:cleaning )?filter/,'a',320],
+      [/station (?:dust )?bag/,'a',524],
+      [/dust ?bin filter/,'a',720],
+      [/crawler mop/,'a',920],
+      [/detergent/,'a',1120],
+      [/brush cover/,'b',949],
+      [/side brush/,'b',1141],
+      [/floating brush|roller brush|main brush/,'b',754],
+      [/\bsensors\b/,'b',1352],
+    ].find(([pattern])=>pattern.test(name));
+    if(!match)return icon;
+    const [,sheet,y]=match;
+    const frame=this._el('span','part-image');
+    const img=this._el('img');
+    img.alt='';
+    img.style.top=(-(y-55)*0.4)+'px';
+    img.onerror=()=>frame.replaceWith(icon);
+    img.src='/narwal-cloud/parts-'+sheet+'.jpg';
+    frame.append(img);
+    return frame;
+  }
+  _maintenance(){
+    const panel=this._el('div','panel');
+    panel.append(this._el('h2','','Parts and consumables'));
+    for(const x of this._config.maintenance||[]){
+      const state=this._hass.states[x.entity], attrs=state?.attributes||{};
+      const v=this._available(state)?this._number(attrs.remaining_percent??state.state):null;
+      const row=this._el('div','part'), body=this._el('div','part-body');
+      row.append(this._partImage(x,attrs));
+      body.append(this._el('strong','',x.name||attrs.friendly_name||x.entity));
+      if(v===null){
+        body.append(this._el('small','','Unavailable'));
+      }else{
+        const pct=Math.max(0,Math.min(100,v));
+        const hours=attrs.remaining_hours;
+        const label=pct===0?'0% remaining · Maintenance due':
+          (pct<1?'<1':Math.round(pct))+'% remaining'+(typeof hours==='number'?' · '+Math.round(hours)+' h':'');
+        body.append(this._el('small','',label));
+        const bar=this._el('div',pct===0?'progress due':pct<=20?'progress low':'progress');
+        const fill=this._el('div');
+        fill.style.width=pct+'%';
+        bar.append(fill);
+        body.append(bar);
+      }
+      row.append(body);
+      const reset=this._resetRef(x);
+      if(reset)row.append(this._button('Reset','link',()=>this._call('button','press',reset,{},'Reset only after replacing the part. Continue?'),!this._buttonAvailable(this._hass.states[reset])));
+      panel.append(row);
+    }
+    if(!this._config.maintenance?.length)panel.append(this._el('div','empty','Configure maintenance sensors to show parts and remaining life.'));
+    return panel;
+  }
+  _dustAlerts(a){
+    if(a.data_freshness!=='Fresh')return [];
+    const messages=[];
+    if(['Not installed','Abnormal'].includes(a.station_bag_status))
+      messages.push('Station bag reported as '+a.station_bag_status.toLowerCase()+'. Check the fit of the dock dust bin and bag.');
+    if(['Not installed','Abnormal'].includes(a.dust_box_state))
+      messages.push('Dust box reported as '+a.dust_box_state.toLowerCase()+'. Check that the dust box is seated correctly.');
+    if(a.reported_error_codes && a.reported_error_codes!=='None reported')
+      messages.push('Robot or station error: '+a.reported_error_codes);
+    return messages;
+  }
   _optionRow(label,options,value,fn){const row=this._el('label','setting');row.append(this._el('span','',label));const s=this._el('select');s.disabled=this._busy;for(const [val,name] of options){const o=this._el('option','',name);o.value=String(val);o.selected=String(val)===String(value);s.append(o);}s.addEventListener('change',()=>{fn(s.value);this._render();});row.append(s);return row;}
   _robotSettings(items){
     const panel=this._el('section','panel');panel.append(this._el('h2','','Robot and dock settings'));
@@ -346,7 +414,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.1'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.2'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));
@@ -550,6 +618,14 @@ class NarwalCloudCard extends HTMLElement {
     const startBlock=!available||['Cached','Unavailable'].includes(a.data_freshness)?'Waiting for fresh robot status.':!validMap?'Refresh the floor map; its ID must match the selected vacuum.':Object.prototype.hasOwnProperty.call(a,'clean_start_block_reason')?a.clean_start_block_reason:(!idle?`Cleaning is unavailable while the robot is ${a.station_activity&&/drying|washing|emptying/i.test(a.station_activity)?a.station_activity.toLowerCase():String(a.robot_activity||state).toLowerCase()}. Wait until it is idle and docked.`:!['Docked','Charging contact'].includes(a.station_contact)?'The robot must be docked before starting.':null);
     const card=this._el('ha-card','shell');
     card.append(this._header(a,available),this._status(a,state,available));
+    if(available)for(const message of this._dustAlerts(a)){
+      const alert=this._el('div','connection-notice fault');
+      alert.setAttribute('role','alert');
+      const icon=this._el('ha-icon');
+      icon.setAttribute('icon','mdi:alert-circle-outline');
+      alert.append(icon,this._el('span','',message));
+      card.append(alert);
+    }
     if(!fresh){const freshness=a.data_freshness??this._sensor('freshness_entity');const notice=this._el('div','connection-notice');const icon=this._el('ha-icon');icon.setAttribute('icon','mdi:cloud-alert-outline');const label=freshness==='Cached'?'Reconnecting or waiting for the robot · last reported readings only':'Waiting for fresh robot status';notice.append(icon,this._el('span','',label+' · robot commands disabled'));notice.setAttribute('role','status');card.append(notice);}
     const clean=this._el('section','clean-page');card.append(clean);
     if(this._showMetrics(v))clean.append(this._metrics(a));
@@ -650,8 +726,9 @@ class NarwalCloudCard extends HTMLElement {
     clean.append(secondary);
     if(running)clean.append(this._el('small','stamp',stopAllowed?'Room selection and cleaning preferences locked while job is active.':'Waiting for robot status that permits stopping.'));
     const stations=[['wash_entity','mdi:waves','Wash mop'],['dry_entity','mdi:weather-windy','Dry mop'],['wash_and_dry_entity','mdi:water-sync','Wash & dry'],['empty_entity','mdi:delete-outline','Empty dustbin']].filter(([k])=>a.station_controls_enabled!==false&&this._ref(k)&&!(k==='dry_entity'&&flags.single_dry_mop===false));
-    const dock=this._el('section','panel');dock.append(this._el('h2','','Base station'));for(const [label,val] of [['Station activity',available?a.station_activity:null],['Station contact',available?a.station_contact:null],['Clean water tank',available?a.clean_water_tank:null],['Dirty water tank',available?a.dirty_water_tank:null]]){if(a.model_profile&&['Clean water tank','Dirty water tank'].includes(label)&&!a.model_profile.observed_status_fields?.includes(label==='Clean water tank'?'clean_water_tank_code':'dirty_water_tank_code'))continue;const item=this._el('div','dock-row');item.append(this._el('span','',label),this._el('strong','',val||'—'));dock.append(item);}const g=this._el('div','station-grid');for(const [k,icon,label] of stations)g.append(this._iconButton(icon,label,()=>this._call('button','press',this._ref(k),{},`${label}?`),!idle||!['Docked','Charging contact'].includes(a.station_contact)||!this._buttonAvailable(this._state(k))));dock.append(g);if(!stations.length)dock.append(this._el('small','','No enabled station controls detected.'));
-    const showDock=stations.length>0||!!(a.station_contact||a.station_activity||a.clean_water_tank||a.dirty_water_tank);
+    const dock=this._el('section','panel');dock.append(this._el('h2','','Base station'));for(const [label,val] of [['Station activity',available?a.station_activity:null],['Station contact',available?a.station_contact:null],['Clean water tank',available?a.clean_water_tank:null],['Dirty water tank',available?a.dirty_water_tank:null],
+      ['Station bag',fresh?a.station_bag_status:null],['Dust box',fresh?a.dust_box_state:null]]){if(a.model_profile&&['Clean water tank','Dirty water tank'].includes(label)&&!a.model_profile.observed_status_fields?.includes(label==='Clean water tank'?'clean_water_tank_code':'dirty_water_tank_code'))continue;const item=this._el('div','dock-row');item.append(this._el('span','',label),this._el('strong','',val||'—'));dock.append(item);}const g=this._el('div','station-grid');for(const [k,icon,label] of stations)g.append(this._iconButton(icon,label,()=>this._call('button','press',this._ref(k),{},`${label}?`),!idle||!['Docked','Charging contact'].includes(a.station_contact)||!this._buttonAvailable(this._state(k))));dock.append(g);if(!stations.length)dock.append(this._el('small','','No enabled station controls detected.'));
+    const showDock=stations.length>0||!!(a.station_bag_status||a.dust_box_state||a.station_contact||a.station_activity||a.clean_water_tank||a.dirty_water_tank);
     const showHistory=!!this._config.history_entity;
     const showParts=(this._config.maintenance||[]).length>0;
     const settingsItems=Array.isArray(a.settings_entities)?a.settings_entities:[];const showSettings=a.settings_enabled===true||!!a.model_profile;const showPlans=a.local_plans_enabled===true;
@@ -674,6 +751,16 @@ class NarwalCloudCard extends HTMLElement {
     style.textContent+=`.map-tools{display:flex;align-items:center;gap:6px}.auto-map-label{font-size:10px;color:var(--secondary-text-color);white-space:nowrap}.map-tool{width:36px;height:36px;display:grid;place-items:center;padding:0;background:var(--surface);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 15%,transparent);border-radius:12px;cursor:pointer}.map-tool ha-icon{--mdc-icon-size:19px}.map-tool:disabled{opacity:.4;cursor:default}.layer-options{border:1px solid var(--divider-color,#e6e7ed);background:var(--surface);border-radius:14px;margin:8px 0 10px;overflow:hidden}.layer-options .layer-heading{width:100%;border:0;background:transparent;font:inherit;cursor:pointer;text-align:left;display:flex;align-items:center;gap:8px;padding:11px 12px;color:var(--primary-text-color);list-style:none}.layer-heading::-webkit-details-marker{display:none}.layer-heading ha-icon{--mdc-icon-size:18px;color:var(--accent)}.layer-count{margin-left:auto;font-size:11px;color:var(--secondary-text-color)}.layer-chevron{transition:transform .2s}.layer-options.is-open .layer-chevron{transform:rotate(180deg)}.layer-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0 10px 10px}.layer-choice{display:flex;align-items:center;text-align:left;gap:7px;min-height:36px;padding:8px;border:1px solid var(--divider-color,#e6e7ed);border-radius:10px;background:var(--card-background-color,#fff);color:var(--secondary-text-color);font:inherit;cursor:pointer}.layer-choice.selected{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 25%,transparent)}.layer-choice ha-icon{--mdc-icon-size:16px;flex:none}.layer-choice span{overflow-wrap:anywhere}.layer-choice:disabled{opacity:.5}@media(prefers-reduced-motion:reduce){.layer-chevron{transition:none}}`;
     style.textContent+=`.preferences-slot{display:flow-root;min-height:0}.preferences-slot[aria-hidden="true"]{pointer-events:none}`;
     style.textContent+=`.layer-body{overflow:hidden;display:flow-root}.layer-body[hidden]{display:none!important}.layer-heading:disabled{cursor:default;opacity:.7}`;
+    style.textContent+=`
+      .part-image{position:relative;overflow:hidden;flex:0 0 56px;height:44px;border-radius:9px;background:white}
+      .part-image img{position:absolute;left:-16px;width:279.6px;height:auto;max-width:none;pointer-events:none}
+      .part-body{overflow-wrap:anywhere}
+      .part .progress.low{background:rgba(249,115,22,.18)}
+      .part .progress.low>div{background:#f97316;min-width:2px}
+      .part .progress.due{background:#dc2626}
+      .shell .connection-notice.fault{border-color:var(--error-color,#dc2626);color:var(--primary-text-color)}
+      .shell .connection-notice.fault ha-icon{color:var(--error-color,#dc2626)}
+    `;
     style.textContent+=` :host{container-type:inline-size}.connection-notice{display:flex;align-items:center;gap:8px;margin-top:8px;padding:10px 12px;background:var(--surface);border:1px solid var(--divider-color);border-radius:12px;color:var(--secondary-text-color);font-size:12px;line-height:1.4}.connection-notice ha-icon{flex:none;--mdc-icon-size:18px;color:var(--warning-color,#b7791f)}.nav{min-height:48px;min-width:0}.map-tool{min-width:44px;min-height:44px}.nav:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.header>div:first-child{min-width:0}.battery{flex-shrink:0}.metrics>div{min-width:0;overflow-wrap:anywhere}@container (max-width:360px){ha-card.shell{padding:12px}.header{gap:6px}.battery{padding:8px}.map-tools{flex-wrap:wrap;justify-content:flex-end}.auto-map-label{display:none}.individual-fields{grid-template-columns:1fr}.plan-actions .action{min-height:44px}.primary,.secondary{flex-wrap:wrap}}@media (prefers-reduced-motion:reduce){.orb,.orb *,.progress *,.batteryIcon{animation:none!important;transition:none!important}}`;
     style.textContent+=`  .navigation{box-sizing:border-box;display:grid;grid-template-columns:repeat(var(--nav-count),minmax(44px,1fr));grid-template-rows:auto;gap:2px;margin:10px 0 12px;padding:3px;border:1px solid var(--divider-color,#e5e7eb);border-radius:16px;background:var(--surface);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;align-items:stretch}.nav{box-sizing:border-box;min-width:44px;min-height:44px;padding:4px 1px;gap:3px;justify-content:center;align-items:center;border:0;border-radius:12px;background:transparent;color:var(--secondary-text-color);font-weight:500;line-height:1.1;white-space:nowrap;transition:background-color .18s ease,color .18s ease,box-shadow .18s ease}.nav span{font-size:10px;line-height:1.2;white-space:nowrap}.nav ha-icon{--mdc-icon-size:19px;flex:none}.nav.active{background:var(--card-background-color,#fff);color:var(--accent);font-weight:700;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 22%,transparent),0 1px 2px #0000000b}.nav:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}.nav:disabled{opacity:.55;cursor:default}@media(hover:hover){.nav:not(.active):not(:disabled):hover{background:var(--accent-soft);color:var(--primary-text-color)}}@container(min-width:580px){.nav{flex-direction:row;gap:6px;padding:6px 5px}.nav span{font-size:12px}.nav ha-icon{--mdc-icon-size:20px}}@media(prefers-reduced-motion:reduce){.nav{transition:none!important}}.header{margin-bottom:10px}.activity{padding:10px 12px;gap:10px}.metrics{margin:10px 0;padding:9px}.metrics strong{margin-top:3px}.history-box{padding:11px;margin:8px 0;border-radius:15px}.history-stats{margin:10px 0}.history-nav{margin:9px 0}.history-note{margin:7px 2px}.compact-accordion{border:1px solid var(--divider-color,#e5e7eb);border-radius:14px;margin:7px 0;background:var(--card-background-color,#fff);overflow:hidden}.accordion-heading{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:10px 12px;border:0;background:transparent;color:var(--primary-text-color);font:inherit;text-align:left;cursor:pointer}.accordion-heading:focus-visible{outline-offset:-3px}.accordion-copy{flex:1;min-width:0;overflow-wrap:anywhere}.accordion-copy strong{font-size:13px}.accordion-summary{flex:none;max-width:40%;text-align:right;font-size:11px;overflow-wrap:anywhere}.accordion-chevron{flex:none;--mdc-icon-size:18px;color:var(--accent);transition:transform .24s ease}.compact-accordion.is-open .accordion-chevron{transform:rotate(180deg)}.accordion-body{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .25s cubic-bezier(.2,.75,.25,1),opacity .2s ease,visibility 0s linear .25s}.compact-accordion.is-open .accordion-body{grid-template-rows:1fr;opacity:1;visibility:visible;transition-delay:0s}.accordion-clip{min-height:0;overflow:hidden}.accordion-inner{padding:0 12px 12px;display:flow-root}.accordion-inner .floor-selector{max-width:100%;width:100%;margin:4px 0 8px}.accordion-inner .history-record-window{max-height:230px}.accordion-inner .advanced-setting:last-child{border-bottom:0}@media(prefers-reduced-motion:reduce){.accordion-body,.accordion-chevron{transition:none!important}}`;
     style.textContent+=`.plan-room-picker{margin:10px 0 12px;min-width:0}.plan-map{margin-top:8px}.plan-map .vector-floor{max-height:320px}.plan-map .room-shape[role=button]{cursor:pointer}.plan-map .room-shape[aria-pressed=true]{filter:saturate(1.15)}.plan-map .room-shape:focus-visible{outline:none;stroke:#626fe8;stroke-width:2}.plan-room-picker .room-selection{margin-top:8px}.pref-select{display:flex;align-items:center;gap:5px;min-width:0;border:1px solid var(--divider-color,#ddd);border-radius:9px;background:var(--card-background-color,#fff);padding:0 5px;color:var(--secondary-text-color)}.pref-select>ha-icon{--mdc-icon-size:17px;flex:none;color:var(--accent);pointer-events:none}.plan-field>.pref-select{box-sizing:border-box;width:55%;flex:none}.individual-field>.pref-select{width:auto}.plan-field .pref-select select,.individual-field .pref-select select{border:0;width:100%;flex:1;min-width:0;background:transparent;padding:8px 2px;color:var(--primary-text-color);font-size:12px}.pref-select select:focus-visible{outline:2px solid var(--accent);outline-offset:-1px;border-radius:6px}.pref-segment{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;white-space:normal;min-width:0;overflow-wrap:anywhere}.pref-segment ha-icon{--mdc-icon-size:18px;flex:none;pointer-events:none}.pref-segment.active ha-icon{color:var(--accent)}@container(max-width:360px){.plan-field>.pref-select{width:58%}.pref-select{gap:3px;padding:0 4px}.pref-select>ha-icon{--mdc-icon-size:15px}.pref-segment ha-icon{--mdc-icon-size:16px}}`;
