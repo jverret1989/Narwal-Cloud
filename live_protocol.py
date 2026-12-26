@@ -238,9 +238,8 @@ def base_values(data):
         if nonzero:
             label = ', '.join(map(str, nonzero))
             result['reported_error_codes'] = label if len(label) <= 240 else f'{len(nonzero)} reported codes (see attributes)'
-        elif data.get('error_entries',0) > len(codes):
-            result['reported_error_codes'] = 'Unidentified entries'
         else:
+            # Empty protobuf entries provide no error code. Keep counts in diagnostics.
             result['reported_error_codes'] = 'None reported'
     return result
 

@@ -45,6 +45,7 @@ async def async_get_config_entry_diagnostics(hass, entry) -> dict[str, Any]:
             "timed_consumable_count": len(data),
         },
         "live_status": coordinator.live.diagnostics() if coordinator.live else {"enabled": False},
+        "station_filter_diagnostics": coordinator.filter_probe,
         "consumables": {
             code: {
                 "name": item.name,

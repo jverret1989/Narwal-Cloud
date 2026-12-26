@@ -5,6 +5,8 @@ from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN
 from .local_plans import ID_RE
+from .filter_probe import INFO_TOPIC
+from homeassistant.const import EntityCategory
 
 SPECS = (
     ('wash_mop', 'Wash mop', 'mdi:waves'),
@@ -15,6 +17,8 @@ SPECS = (
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
+    if coordinator.live:
+        async_add_entities([FilterCaptureButton(coordinator, phase) for phase in ("before", "after")])
     if coordinator.live and coordinator.live.plans:
         plans = coordinator.live.plans
         # Capture the platform during setup, not from the vacuum service's
@@ -148,6 +152,27 @@ class StationButton(ButtonEntity):
 
     async def async_press(self):
         await self.live.async_control(self.command)
+
+class FilterCaptureButton(StationButton):
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator, phase):
+        super().__init__(coordinator, 'filter_probe_' + phase,
+                         'Capture filter ' + phase + ' app reset', 'mdi:clipboard-search-outline')
+        self.phase = phase
+
+    @property
+    def available(self):
+        report = self.live.coordinator.filter_probe
+        if not self.live.ready or INFO_TOPIC + '/response' not in self.live.control_subscriptions:
+            return False
+        if self.phase == "after":
+            return "before" in report
+        return "before" not in report or report.get("changes", {}).get("filter_decreased", False)
+
+    async def async_press(self):
+        await self.live.async_capture_filter(self.phase)
+
 
 class MapRefreshButton(StationButton):
     def __init__(self,c):

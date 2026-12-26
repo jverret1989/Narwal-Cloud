@@ -41,9 +41,12 @@ class MaintenanceCoordinator(DataUpdateCoordinator):
         self.failed_updates = 0
         self.filter_store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.filter")
         self.filter_offsets = {}
+        self.probe_store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.filter_probe")
+        self.filter_probe = {}
 
     async def _async_setup(self):
         self.filter_offsets = await self.filter_store.async_load() or {}
+        self.filter_probe = await self.probe_store.async_load() or {}
 
     def maintenance_item(self, code):
         item = (self.data or {}).get(code)

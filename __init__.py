@@ -4,7 +4,7 @@ from __future__ import annotations
 from homeassistant.const import Platform
 
 from .coordinator import MaintenanceCoordinator
-from .const import OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, OPTION_SETTINGS, OPTION_PLANS
+from .const import OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_MAP, OPTION_SETTINGS
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
@@ -15,8 +15,7 @@ def platforms(entry):
         result.append(Platform.EVENT)
         if entry.options.get(OPTION_VACUUM_CONTROLS, False):
             result.append(Platform.VACUUM)
-        if any(entry.options.get(k, False) for k in (OPTION_STATION_CONTROLS, OPTION_RESET, OPTION_MAP, OPTION_SETTINGS, OPTION_PLANS)):
-            result.append(Platform.BUTTON)
+        result.append(Platform.BUTTON)  # Read-only filter captures need no command permissions.
         if entry.options.get(OPTION_MAP, False):
             result.append(Platform.IMAGE)
         if entry.options.get(OPTION_SETTINGS, False):
@@ -88,3 +87,4 @@ async def async_remove_entry(hass, entry):
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.plans').async_remove()
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.automation').async_remove()
     await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.filter').async_remove()
+    await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.filter_probe').async_remove()

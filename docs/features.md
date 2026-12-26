@@ -2,7 +2,7 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.28.3. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.28.4. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
@@ -33,6 +33,17 @@ The Parts tab uses photos for recognized parts and icons for other parts. The ba
 The Dock tab lists station bag and dust box readings separately. With fresh live status, the card displays installation or abnormal readings and reported error codes across tabs. The Flow 2 station bag reading can be unreliable. If a dock issue is missing or persists after reseating, compare **Station bag status**, **Dust box status** and **Reported robot and station error codes** during the fault and after it clears.
 
 For the Base Station Replaceable Cleaning Filter, **Reset in HA** restarts the reminder after cleaning using the current cloud usage as a baseline. This only changes Home Assistant. It needs maintenance resets enabled and a successful cloud refresh. The reminder advances when Narwal reports more usage. If the cloud counter stops increasing or you want to clear the Narwal app reminder, reset it in the Narwal app. A cloud reading below the saved baseline clears the local adjustment.
+
+### Station filter diagnostics
+
+Enable live MQTT and open the Narwal device in Home Assistant. The capture buttons under Diagnostics only request readings. The maintenance reset option is unnecessary.
+
+1. While the Base Station Replaceable Cleaning Filter is due, press **Capture filter before app reset**. Wait for **Station filter diagnostics** to show **Before captured**. If it fails, keep the counter unchanged.
+2. After servicing the filter, reset only that item in the Narwal app. Leave the Dust Bin Filter and **Reset in HA** alone.
+3. Press **Capture filter after app reset**. If the sensor says **Waiting for cloud reset**, allow time for synchronization and repeat only the after capture.
+4. Check the sensor attributes or download the integration diagnostics. The before and after records include usage in seconds and the robot's maintenance and replacement lists. The changes show which IDs disappeared and which cloud counters decreased. A change suggests a possible mapping, not proof of the correct write command.
+
+The last pair of successful captures is stored per integration entry across restarts. A new before capture replaces a completed pair. Unknown formats expose limited field metadata for troubleshooting. Raw MQTT payloads are never saved by the probe.
 
 ## History and reporting
 

@@ -1,3 +1,8 @@
+## v0.28.4 — Read-only station filter diagnostics
+
+- With live MQTT enabled, the device exposes two capture buttons and a Station filter diagnostics sensor. Compare maintenance and replacement IDs with fresh cloud usage before and after a manual reset in the Narwal app. See [capture instructions](docs/features.md#station-filter-diagnostics).
+- Empty or undecodable entries no longer produce an “Unidentified entries” state on the vacuum or error sensor. The diagnostic count remains available. Numbered errors and installation warnings still appear.
+
 ## v0.28.3 — Dock activity and station filter reminder (card v0.23.3)
 
 - Keep unidentified error entries in diagnostics without raising a dashboard alarm. Continue showing numbered errors and installation warnings.

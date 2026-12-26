@@ -20,6 +20,7 @@ from .live_protocol import TOPICS, auth_frame, base_values, decode_response, dec
 from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, DOMAIN, OPTION_MAP_AUTO, OPTION_MAP_CACHE
 from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, CURRENT_TASK_TOPIC, decode_current_task, decode_map, render_png, start_payload, reset_payload, reset_item
 from .history_tracker import HistoryTracker
+from .filter_probe import INFO_TOPIC, compare, decode_attention, reply_shape, snapshot
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
 from .cleaning_profile import validate_cleaning
@@ -206,6 +207,7 @@ class LiveStatus:
         self.settings_task = None
         self.control_responses = {topic + "/response" for topic in self.enabled_commands.values()}
         self.control_responses.add(FEATURE_TOPIC + '/response')
+        self.control_responses.add(INFO_TOPIC + '/response')
         if self.settings_enabled:
             self.control_responses.update({GET_CONFIG+'/response', SET_CONFIG+'/response'})
         if self.maps_enabled:
@@ -566,6 +568,9 @@ class LiveStatus:
         if self.control_pending is not None:
             expected_topic, expected_corr, future = self.control_pending
             if topic == expected_topic and corr == expected_corr and not future.done():
+                if topic == INFO_TOPIC + '/response':
+                    future.set_result(payload)
+                    return
                 try:
                     decoded = (payload if topic in (MAP_TOPIC + "/response", SAVED_MAP_TOPIC + "/response", CURRENT_TASK_TOPIC + "/response", TIMELINE_TOPIC + "/response") else decode_features(payload) if topic == FEATURE_TOPIC + "/response" else decode_config(payload) if topic == GET_CONFIG + "/response" else decode_response(payload) if topic == RESPONSE else decode_command_result(payload))
                     if topic == RESPONSE and decoded.get("result_code") == 1 and decoded.get("base_status"):
@@ -1245,6 +1250,45 @@ class LiveStatus:
         if task_code(status.get('base_status') or {},2)==1:
             return await self.async_control('resume')
         return await self.async_start_clean()
+
+    async def async_capture_filter(self, phase):
+        """Only a user-initiated read. Preserve the baseline across failed retries."""
+        coordinator = self.coordinator
+        if self.control_lock.locked():
+            raise HomeAssistantError("Robot communication is busy. Try the capture again shortly.")
+        async with self.control_lock:
+            previous = coordinator.filter_probe
+            before = previous.get("before")
+            if phase not in ("before", "after") or (phase == "after" and not before):
+                raise HomeAssistantError("Capture the filter before the app reset first.")
+            if phase == "before" and before and not previous.get("changes", {}).get("filter_decreased"):
+                raise HomeAssistantError("A baseline is already saved. Use Capture after instead.")
+            raw = await self._exchange(INFO_TOPIC)
+            try:
+                attention = decode_attention(raw)
+            except ValueError:
+                coordinator.filter_probe = {**previous, "status": "Unknown reply format",
+                                            "reply_shape": reply_shape(raw)}
+                self.notify()
+                raise HomeAssistantError("Unrecognized maintenance reply. Keep the filter unchanged.") from None
+            await coordinator.async_refresh()
+            if not coordinator.last_update_success:
+                raise HomeAssistantError("Cloud counters unavailable. No capture saved.")
+            try:
+                current = snapshot(coordinator.data, attention, datetime.now(timezone.utc).isoformat())
+                if phase == "before":
+                    if not current["filter_used_seconds"] or not any(attention.values()):
+                        raise HomeAssistantError("No usage or pending maintenance IDs. Do not reset yet.")
+                    report = {"status": "Before captured", "before": current}
+                else:
+                    delta = compare(before, current)
+                    report = {"status": "Filter usage decreased" if delta["filter_decreased"] else "Waiting for cloud reset",
+                              "before": before, "after": current, "changes": delta}
+            except ValueError:
+                raise HomeAssistantError("Could not match a unique station cleaning filter.") from None
+            await coordinator.probe_store.async_save(report)
+            coordinator.filter_probe = report
+            self.notify()
 
     @single_flight(action_key)
     async def async_reset(self, item_code, expected_enum):

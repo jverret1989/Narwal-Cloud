@@ -35,6 +35,7 @@ SPECS = (
     ('mqtt_reconnects','MQTT reconnect attempts','mdi:reload',None,None,True),
     ('mqtt_connection','MQTT connection','mdi:cloud-check-outline',None,None,True),
     ('capabilities','Detected capabilities','mdi:list-status',None,None,True),
+    ('filter_probe','Station filter diagnostics','mdi:clipboard-search-outline',None,None,True),
 )
 
 class LiveSensor(SensorEntity):
@@ -65,6 +66,8 @@ class LiveSensor(SensorEntity):
 
     @property
     def native_value(self):
+        if self.key == "filter_probe":
+            return self.live.coordinator.filter_probe.get("status", "Not captured")
         if self.key == "capabilities":
             return self.live.capability_info()["status"]
         values = self.live.values()
@@ -75,6 +78,8 @@ class LiveSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self):
+        if self.key == "filter_probe":
+            return dict(self.live.coordinator.filter_probe)
         if self.key == "capabilities":
             return self.live.capability_info()
         values = self.live.values()
@@ -92,6 +97,7 @@ class LiveSensor(SensorEntity):
             if profile['name']=='Flow 2': attrs['flow_2_app_label']=labels.get(code)
         elif self.key == 'reported_error_codes' and self.native_value is not None:
             attrs['reported_codes'] = self.live.base.get('error_codes', [])
+            attrs['undecoded_count'] = max(0, self.live.base.get('error_entries', 0) - len(attrs['reported_codes']))
         elif self.key == 'cleaning_progress' and self.native_value is not None:
             attrs['raw_progress'] = self.live.working.get('working_progress_raw') if self.live.base_is_fresh() and self.native_value else None
         return attrs
