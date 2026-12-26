@@ -2,7 +2,7 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.28.7. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.28.8. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
@@ -50,6 +50,16 @@ Use **Refresh cloud consumables** for a cloud-only update, even when the MQTT co
 4. Check the sensor attributes or download the integration diagnostics. The before and after records include usage in seconds and the robot's maintenance and replacement lists. The changes show which IDs disappeared and which cloud counters decreased. A change suggests a possible mapping, not proof of the correct write command.
 
 The last pair of successful captures is stored per integration entry across restarts. A new before capture replaces a completed pair. Unknown formats expose limited field metadata for troubleshooting. Raw MQTT payloads are never saved by the probe.
+
+### Observing an app reset
+
+With live MQTT connected, press **Observe next reset for 5 minutes** on the device and check **Reset observation**. Only proceed if it shows **Listening** and you already need to reset a serviced part. Use the official app for one part and leave other controllers idle. The listener never sends a reset. It stops after one request, five minutes, or a disconnect.
+
+The sensor records timestamps and any decoded maintenance and replacement IDs in memory. Another controller could also have sent the request. A denied subscription or silence cannot establish whether the app used a cloud API. Use **Refresh cloud consumables** to verify which counter changed. Keep the original counter intact if the part is not due.
+
+### Component images
+
+The Parts tab tries eligible HTTPS image links under Narwal domains. The browser requests these images directly with anonymous CORS and no referrer. This reveals the browser's network address to the image host. Missing, unsupported or failed images fall back to the bundled photos or icons. The cloud inventory reports `icon_status` for each row. Eligible means the URL passed validation, not that the image loaded.
 
 ## History and reporting
 

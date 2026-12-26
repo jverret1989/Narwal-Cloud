@@ -1,3 +1,8 @@
+## v0.28.8 — Reset observation and component images (card v0.23.4)
+
+- Use **Observe next reset for 5 minutes** to listen for a reset on this robot. **Reset observation** reports the subscription result and any decoded maintenance or replacement IDs. The observer sends no reset commands. Broker support varies.
+- The Parts tab tries eligible Narwal image URLs before falling back to bundled photos and icons. Direct browser requests reveal the browser's network address to the image host. Check `icon_status` in the cloud inventory for URL eligibility.
+
 ## v0.28.7 — Cloud consumables inventory
 
 - Add `cloud_inventory` to Station filter diagnostics and downloaded integration diagnostics. The inventory includes nested field names and selected numeric metadata for timed and untimed parts.

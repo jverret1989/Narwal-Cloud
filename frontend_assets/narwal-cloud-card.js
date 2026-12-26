@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.23.3 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.4 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -309,6 +309,22 @@ class NarwalCloudCard extends HTMLElement {
     panel.append(...extras);const recordBox=this._el('div');const periodRecords=detailRows.filter(r=>{const d=this._historyDay(r);return d>=period.start&&d<period.end;});const recordWindow=this._el('div','history-record-window');recordWindow.dataset.period=`${period.start.toISOString()}:${period.end.toISOString()}`;recordWindow.setAttribute('role','region');recordWindow.setAttribute('aria-label','Scrollable task records');recordWindow.tabIndex=periodRecords.length>2?0:-1;for(const r of [...periodRecords].reverse()){const item=this._el('div','record');const t=this._historyTotals([r]);item.append(this._el('strong','',new Date(r.ended_at).toLocaleString()),this._el('small','',`${area(t.area)} · ${duration(t.duration)}${r.partial?' · Partial':''}`),this._el('small','',native?this._nativeRecordNote(r):'Completion not verified'));if(native&&r.rooms?.length)item.append(this._el('small','','Assigned rooms: '+r.rooms.join(' → ')));recordWindow.append(item);}if(periodRecords.length){recordBox.append(recordWindow);if(periodRecords.length>2)recordBox.append(this._el('small','history-scroll-hint',`${periodRecords.length} records · Scroll to view more`));}else recordBox.append(this._el('small','history-date','No detailed records available'));panel.append(this._accordion('task-records','Task records',`${periodRecords.length} records`,recordBox),this._el('small','history-note',native?`Charts use ${daily?'Narwal daily summaries (cloud calendar dates)':'retained detailed records (Home Assistant end dates)'}. ${records.length} detailed records cached; older detail may not be available. Cloud and local history are not added together.`:`Charts cover ${rows.length} retained records${Array.isArray(h.attributes.chart_sessions)?' (up to 100)':' (last 10; update integration for all retained records)'}. Calendar buckets use the Home Assistant time zone and session end date. Older or missed sessions are not included.`));return panel;}
   _nativeRecordNote(r){const mins=r.wall_seconds==null?null:Math.round(r.wall_seconds/60);return [mins==null?null:`Total elapsed ${mins} min`,r.error_code==null?null:`Error code ${r.error_code}`,r.record_status==null?null:`Record status ${r.record_status} (completion mapping unverified)`].filter(Boolean).join(" · ")||"Completion not verified";}
   _partImage(x,attrs) {
+    const url=attrs.part_image_url;
+    if(typeof url==='string' && url.length<=1024 && !url.includes('..') &&
+       /^https:\/\/[a-z0-9.-]+\.(narwal|narwaltech)\.com\/[a-z0-9_./-]+\.(png|jpe?g|webp|avif)$/i.test(url)){
+      const frame=this._el('span','part-image');
+      const img=this._el('img','cloud-part');
+      img.alt='';
+      img.referrerPolicy='no-referrer';
+      img.crossOrigin='anonymous';
+      img.onerror=()=>frame.replaceWith(this._bundledPartImage(x,attrs));
+      img.src=url;
+      frame.append(img);
+      return frame;
+    }
+    return this._bundledPartImage(x,attrs);
+  }
+  _bundledPartImage(x,attrs) {
     const icon=this._el('ha-icon');
     icon.setAttribute('icon',narwalPartIcon(x.name||attrs.friendly_name||x.entity,attrs.component_code,x.icon,attrs.part_icon));
     const name=[x.name,attrs.friendly_name,attrs.component_code].join(' ').toLowerCase().replace(/[^a-z0-9]+/g,' ');
@@ -422,7 +438,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.3'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.4'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));
@@ -762,6 +778,7 @@ class NarwalCloudCard extends HTMLElement {
     style.textContent+=`
       .part-image{position:relative;overflow:hidden;flex:0 0 56px;height:44px;border-radius:9px;background:white}
       .part-image img{position:absolute;left:-16px;width:279.6px;height:auto;max-width:none;pointer-events:none}
+      .part-image img.cloud-part{inset:0;width:100%;height:100%;object-fit:contain}
       .part-body{overflow-wrap:anywhere}
       .part .progress.low{background:rgba(249,115,22,.18)}
       .part .progress.low>div{background:#f97316;min-width:2px}

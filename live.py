@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import paho.mqtt.client as mqtt
 from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
+from paho.mqtt.subscribeoptions import SubscribeOptions
 
 from .live_protocol import TOPICS, auth_frame, base_values, decode_response, decode_status, drying_values, cleaning_values, pb_int, pb_string
 from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, DOMAIN, OPTION_MAP_AUTO, OPTION_MAP_CACHE
@@ -218,6 +219,9 @@ class LiveStatus:
         self.control_lock = asyncio.Lock()
         self.filter_capture_lock = asyncio.Lock()
         self.filter_unmatched_replies = 0
+        self.reset_observation = {"status": "Inactive"}
+        self._watch_mid = None
+        self._watch_timer = None
         self.control_pending = None
         self.control_last_result = None
         self._active_job = None
@@ -737,9 +741,20 @@ class LiveStatus:
             topic = pending_subs.pop(mid, None)
             if topic:
                 self._dispatch(self._subscribed, c, topic, bool(reasons) and all(not r.is_failure for r in reasons))
+            else:
+                self._dispatch(self._watch_ack, c, mid, bool(reasons) and all(not r.is_failure for r in reasons))
         def on_message(c, userdata, msg):
             if msg.topic.startswith(prefix):
                 topic = msg.topic[len(prefix):]
+                if topic == RESET_TOPIC:
+                    if not msg.retain and self._watch_timer is not None and len(msg.payload) <= 2048:
+                        # Discard framing on the MQTT thread. Only numeric lists cross to HA.
+                        try:
+                            ids = decode_attention(msg.payload)
+                        except ValueError:
+                            ids = None
+                        self._dispatch(self._watch_received, c, ids)
+                    return
                 if len(msg.payload) > (2_000_000 if topic == MAP_TOPIC+"/response" else 65536):
                     return
                 if topic in (*TOPICS, RESPONSE, *self.control_responses) or (self.map_auto and topic==DISPLAY_TOPIC):
@@ -1255,6 +1270,47 @@ class LiveStatus:
             return await self.async_control('resume')
         return await self.async_start_clean()
 
+    def start_reset_watch(self):
+        """Temporarily listen for another client resetting this device. Never publish."""
+        if not self.ready or self.client is None or self._watch_timer is not None:
+            raise HomeAssistantError("Connect to the robot and wait for any previous observation to finish.")
+        options = SubscribeOptions(qos=0, noLocal=True, retainAsPublished=True, retainHandling=2)
+        rc, mid = self.client.subscribe(self.prefix + RESET_TOPIC, options=options)
+        if rc != mqtt.MQTT_ERR_SUCCESS:
+            raise HomeAssistantError("Unable to start reset observation.")
+        self._watch_mid = mid
+        self.reset_observation = {"status": "Subscribing"}
+        self._watch_timer = self.loop.call_later(15, self._end_watch, "Subscription timed out")
+        self.notify()
+
+    def _watch_ack(self, client, mid, accepted):
+        if client is not self.client or mid != self._watch_mid:
+            return
+        if not accepted:
+            self._end_watch("Subscription denied")
+            return
+        self._watch_mid = None
+        self._watch_timer.cancel()
+        self._watch_timer = self.loop.call_later(300, self._end_watch, "No request observed")
+        self.reset_observation = {"status": "Listening", "started_at": datetime.now(timezone.utc).isoformat()}
+        self.notify()
+
+    def _watch_received(self, client, ids):
+        if client is not self.client or self.reset_observation["status"] != "Listening":
+            return
+        self._end_watch("Request observed" if ids and any(ids.values()) else "Unrecognized request", ids)
+
+    def _end_watch(self, status, ids=None):
+        if self._watch_timer is None:
+            return
+        self._watch_timer.cancel()
+        self._watch_timer = self._watch_mid = None
+        if self.client is not None and self.connected:
+            self.client.unsubscribe(self.prefix + RESET_TOPIC)
+        self.reset_observation = {**self.reset_observation, "status": status,
+                                  "finished_at": datetime.now(timezone.utc).isoformat(), **(ids or {})}
+        self.notify()
+
     async def async_capture_filter(self, phase):
         """Keep partial reads separate from the last complete before/after pair."""
         if self.filter_capture_lock.locked():
@@ -1487,6 +1543,7 @@ class LiveStatus:
             finally:
                 self.client = None
                 self.connected = self.ready = False
+                self._end_watch("Disconnected")
                 self._active_job = None
                 self._clear_robot_job()
                 self.pending = None

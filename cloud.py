@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import aiohttp
 
@@ -53,6 +54,23 @@ _PART_FIELDS = frozenset({
     "replaceitem", "replaceitems", "resettype", "resetitem", "resetcode",
     "itemcode", "componenttype", "parttype", "cleaningtype",
 })
+
+
+def part_image(value):
+    """Only expose public-looking Narwal image URLs. Keep other paths private."""
+    if not isinstance(value, str) or not value:
+        return None, "missing"
+    if len(value) > 1024 or not re.fullmatch(r"https://[a-zA-Z0-9.-]+/[^\s\\]*", value):
+        return None, "unsupported"
+    url = urlsplit(value)
+    host = url.hostname
+    if not host or not host.endswith((".narwal.com", ".narwaltech.com")):
+        return None, "external host"
+    if "?" in value or "#" in value:
+        return None, "parameters omitted"
+    if not re.fullmatch(r"/[A-Za-z0-9_./-]+\.(png|jpe?g|webp|avif)", url.path, re.I) or ".." in url.path:
+        return None, "unsupported path"
+    return value, "eligible"
 
 
 def consumable_inventory(envelope: list[str], rows: list, timed: dict) -> dict:
@@ -107,6 +125,7 @@ def consumable_inventory(envelope: list[str], rows: list, timed: dict) -> dict:
         inspect(row, "", numbers)
         # Only repeat identifiers already exposed by the timed HA entities.
         parts.append({"component_code": code if isinstance(code, str) and code in timed else None,
+                      "icon_status": part_image(row.get("icon"))[1],
                       "numbers": numbers})
     return {"response_fields": sorted(envelope[:32]), "row_count": len(rows),
             "row_fields": sorted(paths), "parts": parts, "truncated": truncated}
@@ -121,6 +140,7 @@ class Consumable:
     reset_supported: bool
     cloud_type: int | None = None
     cloud_item_type: int | None = None
+    part_image_url: str | None = None
 
     @property
     def local_filter_reset(self) -> bool:
@@ -166,6 +186,7 @@ def parse_consumables(result: Any) -> dict[str, Consumable]:
             reset_supported=field(item, "reset_btn_switch", "resetBtnSwitch") in (True, 1, "1"),
             cloud_type=consumable_type(item.get("type")),
             cloud_item_type=consumable_type(field(item, "item_type", "itemType")),
+            part_image_url=part_image(item.get("icon"))[0],
         )
     if result and not items:
         raise CloudError("Consumables", "no_valid_counters")

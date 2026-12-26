@@ -18,6 +18,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     if coordinator.live:
         async_add_entities([FilterCaptureButton(coordinator, phase) for phase in ("before", "after", "cloud")])
+        async_add_entities([ObserveResetButton(coordinator)])
     if coordinator.live and coordinator.live.plans:
         plans = coordinator.live.plans
         # Capture the platform during setup, not from the vacuum service's
@@ -151,6 +152,20 @@ class StationButton(ButtonEntity):
 
     async def async_press(self):
         await self.live.async_control(self.command)
+
+class ObserveResetButton(StationButton):
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator):
+        super().__init__(coordinator, 'observe_reset', 'Observe next reset for 5 minutes', 'mdi:timer-outline')
+
+    @property
+    def available(self):
+        return self.live.ready and self.live.reset_observation["status"] not in ("Subscribing", "Listening")
+
+    async def async_press(self):
+        self.live.start_reset_watch()
+
 
 class FilterCaptureButton(StationButton):
     _attr_entity_category = EntityCategory.DIAGNOSTIC

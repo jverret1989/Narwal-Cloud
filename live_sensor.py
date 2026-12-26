@@ -36,6 +36,7 @@ SPECS = (
     ('mqtt_connection','MQTT connection','mdi:cloud-check-outline',None,None,True),
     ('capabilities','Detected capabilities','mdi:list-status',None,None,True),
     ('filter_probe','Station filter diagnostics','mdi:clipboard-search-outline',None,None,True),
+    ('reset_observation','Reset observation','mdi:timer-outline',None,None,True),
 )
 
 class LiveSensor(SensorEntity):
@@ -68,6 +69,8 @@ class LiveSensor(SensorEntity):
 
     @property
     def native_value(self):
+        if self.key == "reset_observation":
+            return self.live.reset_observation["status"]
         if self.key == "filter_probe":
             return self.live.coordinator.filter_probe.get("status", "Not captured")
         if self.key == "capabilities":
@@ -80,6 +83,8 @@ class LiveSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self):
+        if self.key == "reset_observation":
+            return dict(self.live.reset_observation)
         if self.key == "filter_probe":
             return {**self.live.coordinator.filter_probe,
                     "cloud_inventory": self.live.coordinator.client.inventory_for_sensor()}
