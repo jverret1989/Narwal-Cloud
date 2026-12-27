@@ -14,7 +14,7 @@ OPTION_VACUUM_CONTROLS = "vacuum_controls"
 OPTION_STATION_CONTROLS = "station_controls"
 OPTION_CLEANING_PREFERENCES = "cleaning_preferences"
 OPTION_Z_ULTRA_TRIAL = "freo_z_ultra_room_trial"
-VERSION = "0.28.14"
+VERSION = "0.28.15"
 
 OPTION_RESET = "maintenance_resets"
 OPTION_MAP = "map_controls"

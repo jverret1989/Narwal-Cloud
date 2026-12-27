@@ -115,10 +115,14 @@ def clean_start_block(base, allow_mop_drying=True):
     """
     task = task_code(base, 1)
     primary_drying = task == 14 and task_code(base, 12) == 4
+    if not allow_mop_drying and (primary_drying or 4 in base.get('parallel_wash_statuses', [])):
+        return 'Wait for mop drying to finish. This start cannot interrupt the dock cycle.'
     if task_code(base, 2) == 1 or not (task == 1 or (allow_mop_drying and primary_drying)):
         activity = station_activity(base) or base_values(base).get('activity') or 'unknown activity'
         if activity == 'No primary station task':
             activity = base_values(base).get('activity') or 'unknown activity'
+        if not allow_mop_drying:
+            return f'Robot is busy ({activity}). Wait for any disinfection or drying cycle to finish and the robot to be idle and docked.'
         return f'Robot is busy ({activity}). Wait until it is idle and docked.'
     if base.get('station_contact_code') not in (2, 3):
         return 'The robot must be docked before starting.'
@@ -127,5 +131,5 @@ def clean_start_block(base, allow_mop_drying=True):
     if (base.get('parallel_task_unknown') or base.get('parallel_task_paused')
             or any(t not in ((1, 14) if allow_mop_drying else (1,)) for t in parallel)
             or len(washes) != parallel.count(14) or any(w != 4 for w in washes)):
-        return 'Another or unknown parallel task is reported. Wait for it to finish.'
+        return 'Another or unknown task is active. Wait for all tasks, including drying or disinfection, to finish.'
     return None

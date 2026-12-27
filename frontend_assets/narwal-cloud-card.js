@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.23.6 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.7 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -111,6 +111,28 @@ class NarwalCloudCard extends HTMLElement {
     const animation=body.animate([{height:`${start}px`,opacity:open?.45:1},{height:`${target}px`,opacity:open?1:.45}],{duration:260,easing:'cubic-bezier(.2,.75,.25,1)',fill:'both'});
     this._layerMotion=animation;animation.onfinish=()=>{if(this._layerMotion!==animation)return;animation.cancel();finish();};
   }
+  _trialControls(clean,actions,a,id,mapId,roomId,roomName,block){
+    const presets=[
+      ['Vacuum then mop','mdi:swap-horizontal','Turbo / Slightly dry'],
+      ['Vacuum','mdi:broom','Standard suction'],
+      ['Mop','mdi:water-outline','Slightly dry'],
+      ['Vacuum and mop','mdi:robot-vacuum-variant','Turbo / Slightly dry']
+    ].filter(([mode])=>a.freo_z_ultra_trial_modes.includes(mode));
+    if(!presets.length)return;
+    const [mode,,settings]=presets.find(([name])=>name===this._trialMode)||presets[0];
+    const tiles=this._el('div','mode-tiles');
+    for(const [name,icon] of presets){
+      const tile=this._button('','mode-tile'+(mode===name?' active':''),()=>{this._trialMode=name;this._render();});
+      const symbol=this._el('ha-icon');symbol.setAttribute('icon',icon);
+      tile.append(this._el('strong','',name),symbol);
+      tile.setAttribute('aria-pressed',String(name===mode));tiles.append(tile);
+    }
+    const status=mode==='Vacuum then mop'?'Community tested':'Experimental';
+    clean.append(tiles,this._el('small','plan-note',status+' · One pass · '+settings));
+    const params={map_id:mapId,room_id:roomId,mode,experimental_confirmed:true};
+    const confirmation=status+' single-room start. '+roomName+' — '+mode+', one pass, '+settings+'. The robot may start immediately. Stay nearby and stop it if the room or mode is wrong. Start now?';
+    actions.append(this._button('Start one room','start',()=>this._call('vacuum','send_command',id,{command:'freo_z_ultra_room_trial',params},confirmation),!!block));
+  }
   async _call(domain,service,id,data={},confirmation=''){
     if(this._busy||!this._hass||!id)return;
     if(confirmation&&!window.confirm(confirmation))return;
@@ -119,7 +141,7 @@ class NarwalCloudCard extends HTMLElement {
     catch(e){this._notice(`Request failed: ${e?.message||String(e)}`);return false;}
     finally{this._busy=false;this._render();}
   }
-  _choose(id){if(this._zoneMode||this._busy||this._cleanLocked||['cleaning','paused','returning'].includes(this._state('entity')?.state)||this._state('entity')?.attributes?.active_job)return;const wasEmpty=!this._selected.size;if(this._selected.has(id))this._selected.delete(id);else this._selected.add(id);if(!this._selected.size)this._preferencesOpen=false;else if(wasEmpty)this._preferencesOpen=true;this._render();}
+  _choose(id){if(this._zoneMode||this._busy||this._cleanLocked||['cleaning','paused','returning'].includes(this._state('entity')?.state)||this._state('entity')?.attributes?.active_job)return;const wasEmpty=!this._selected.size;if(this._selected.has(id))this._selected.delete(id);else {if(this._singleRoom)this._selected.clear();this._selected.add(id);}if(!this._selected.size)this._preferencesOpen=false;else if(wasEmpty)this._preferencesOpen=true;this._render();}
   _status(a,state,available){
     const fresh=available&&a.data_freshness!=='Cached'&&a.data_freshness!=='Unavailable';
     const raw=a.robot_activity||state; const station=a.station_activity||'';
@@ -442,7 +464,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.6'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.7'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));
@@ -621,12 +643,15 @@ class NarwalCloudCard extends HTMLElement {
     const oldBodyVisible=!!oldSlot?.querySelector('.preferences-body:not([hidden])');
     const v=this._state('entity'), m=this._state('map_entity'), a=v?.attributes||{}, ma=m?.attributes||{};
     const configured=this._profile(a).configured_cleaning===true;
+    const trial=!configured&&a.freo_z_ultra_trial_enabled===true&&Array.isArray(a.freo_z_ultra_trial_modes)&&a.freo_z_ultra_trial_modes.length>0;
+    const selectable=configured||trial;
+    this._singleRoom=trial;
     const flags=a.capabilities||{}, mapEnabled=a.maps_enabled!==false&&!!this._config.map_entity;
     const modes=this._cleanModes(a);if(a.data_freshness==='Fresh'&&modes.length&&!modes.includes(this._mode))this._mode=modes[0];
     const rooms=mapEnabled&&ma.rooms&&typeof ma.rooms==='object'?Object.entries(ma.rooms).filter(([id])=>Number.isSafeInteger(Number(id))&&Number(id)>0):[];
     const blocked=new Set((Array.isArray(ma.excluded_room_ids)?ma.excluded_room_ids:[]).map(String));
     const eligible=rooms.filter(([id])=>!blocked.has(id));
-    const key=JSON.stringify([ma.map_id,eligible.map(([id])=>id).sort()]);
+    const key=JSON.stringify([this._config.entity,trial,ma.map_id,eligible.map(([id])=>id).sort()]);
     const zoneKey=JSON.stringify([ma.map_id,ma.vector_map?.zone_grid]);if(zoneKey!==this._zoneKey){this._zone=null;this._zoneKey=zoneKey;}
     if(key!==this._mapKey){this._roomPreferences=null;this._selected.clear();this._preferencesOpen=false;this._mapKey=key;}
     const state=v?.state||'unavailable', available=this._available(v), idle=available&&['idle','docked'].includes(state)&&a.robot_activity==='Idle';
@@ -634,8 +659,8 @@ class NarwalCloudCard extends HTMLElement {
     const fresh=available&&!['Cached','Unavailable'].includes(a.data_freshness);
     const job=fresh&&a.active_job&&Number(a.active_job.map_id)===Number(ma.map_id)?a.active_job:null;
     const running=fresh&&(cleaning||paused||state==='returning'||!!a.active_job);
-    this._cleanLocked=running||!configured;
-    if(running||!configured){this._roomPreferences=null;this._zone=null;this._zoneMode=false;this._selected.clear();this._preferencesOpen=false;if(running)this._previewMap=null;}
+    this._cleanLocked=running||!selectable;
+    if(running||!selectable){this._roomPreferences=null;this._zone=null;this._zoneMode=false;this._selected.clear();this._preferencesOpen=false;if(running)this._previewMap=null;}
     const reportedRoom=String(Number(a.map_id)===Number(ma.map_id)?ma.display_overlay?.room??a.current_job_room??'':'');
     const jobRooms=running?new Set((job&&Array.isArray(job.rooms)?job.rooms.map(String):cleaning||paused?[reportedRoom]:[]).filter(id=>rooms.some(([r])=>r===id))):null;
     const pauseAllowed=fresh&&cleaning&&(a.can_pause_cleaning??true);
@@ -643,7 +668,7 @@ class NarwalCloudCard extends HTMLElement {
     const stopAllowed=fresh&&(Object.prototype.hasOwnProperty.call(a,'can_stop_cleaning')?a.can_stop_cleaning:cleaning||paused);
     const validMap=this._available(m)&&Number.isSafeInteger(Number(ma.map_id))&&Number(ma.map_id)>0&&Number(a.map_id)===Number(ma.map_id);
     const drying=available&&(a.station_activity==='Drying mop'||a.robot_activity==='Drying mop');
-    const startBlock=!available||['Cached','Unavailable'].includes(a.data_freshness)?'Waiting for fresh robot status.':!validMap?'Refresh the floor map; its ID must match the selected vacuum.':Object.prototype.hasOwnProperty.call(a,'clean_start_block_reason')?a.clean_start_block_reason:(!idle?`Cleaning is unavailable while the robot is ${a.station_activity&&/drying|washing|emptying/i.test(a.station_activity)?a.station_activity.toLowerCase():String(a.robot_activity||state).toLowerCase()}. Wait until it is idle and docked.`:!['Docked','Charging contact'].includes(a.station_contact)?'The robot must be docked before starting.':null);
+    const startBlock=!available||['Cached','Unavailable'].includes(a.data_freshness)?'Waiting for fresh robot status.':!validMap?'Refresh the floor map; its ID must match the selected vacuum.':trial?a.freo_z_ultra_start_block:Object.prototype.hasOwnProperty.call(a,'clean_start_block_reason')?a.clean_start_block_reason:(!idle?`Cleaning is unavailable while the robot is ${a.station_activity&&/drying|washing|emptying/i.test(a.station_activity)?a.station_activity.toLowerCase():String(a.robot_activity||state).toLowerCase()}. Wait until it is idle and docked.`:!['Docked','Charging contact'].includes(a.station_contact)?'The robot must be docked before starting.':null);
     const card=this._el('ha-card','shell');
     card.append(this._header(a,available),this._status(a,state,available));
     if(available)for(const message of this._dustAlerts(a)){
@@ -683,7 +708,7 @@ class NarwalCloudCard extends HTMLElement {
       if(drying&&!running&&zoneAvailable)clean.append(this._el('small','stamp',startBlock||'Mop drying is active. Starting a clean may interrupt drying.'));
     }
     const map=this._el('div','map');const pic=ma.entity_picture;
-    const shown=preview||ma;const vector=preview?this._vector(preview,Object.entries(preview.rooms||{}),new Set(),true):this._available(m)?this._vector(ma,rooms,blocked,running||!configured,jobRooms):null;
+    const shown=preview||ma;const vector=preview?this._vector(preview,Object.entries(preview.rooms||{}),new Set(),true):this._available(m)?this._vector(ma,rooms,blocked,running||!selectable,jobRooms):null;
     if(mapEnabled&&vector){
       const layerBar=this._el('div','layer-options'+(this._layerOpen?' is-open':''));
       const layerIcon=this._el('ha-icon');layerIcon.setAttribute('icon','mdi:layers-outline');
@@ -699,7 +724,7 @@ class NarwalCloudCard extends HTMLElement {
     else if(this._available(m)&&typeof pic==='string'&&pic.startsWith('/')&&!pic.startsWith('//')){
       const wrap=this._el('div','map-image');const img=this._el('img');img.src=pic+(pic.includes('?')?'&':'?')+'map_version='+encodeURIComponent(m.state);img.alt='Narwal floor map';img.draggable=false;wrap.append(img);
       for(const [id,name] of rooms){const pos=ma.room_centers?.[id];if(!Array.isArray(pos)||pos.length!==2||!pos.every(n=>typeof n==='number'&&n>=0&&n<=1))continue;
-        const selected=running?jobRooms.has(id):this._selected.has(id);if(running&&!selected)continue;const b=this._button(selected?String([...(running?jobRooms:this._selected)].indexOf(id)+1):'+','pin'+(selected?' picked':'')+(blocked.has(id)?' restricted':''),()=>this._choose(id),blocked.has(id)||running||!configured);b.style.left=`${pos[0]*100}%`;b.style.top=`${pos[1]*100}%`;b.title=String(name);b.setAttribute('aria-label',`Select ${name}`);b.setAttribute('aria-pressed',String(selected));wrap.append(b);}
+        const selected=running?jobRooms.has(id):this._selected.has(id);if(running&&!selected)continue;const b=this._button(selected?String([...(running?jobRooms:this._selected)].indexOf(id)+1):'+','pin'+(selected?' picked':'')+(blocked.has(id)?' restricted':''),()=>this._choose(id),blocked.has(id)||running||!selectable);b.style.left=`${pos[0]*100}%`;b.style.top=`${pos[1]*100}%`;b.title=String(name);b.setAttribute('aria-label',`Select ${name}`);b.setAttribute('aria-pressed',String(selected));wrap.append(b);}
       map.append(wrap);
     }else{map.append(this._el('div','empty','No floor map yet. Press Refresh or use the integration’s Refresh floor map button.'));}
     clean.append(map);
@@ -708,13 +733,22 @@ class NarwalCloudCard extends HTMLElement {
     const selectedNames=[...(running?jobRooms:this._selected)].map(id=>ma.rooms?.[id]||`Room ${id}`);
     const roomCopy=this._el('div','room-copy');
     roomCopy.append(this._el('strong','',running&&job?.zones?.length?`Cleaning ${job.zones.length} zone(s)`:this._zoneMode?this._zone?`${this._zoneRects().length} zone(s) selected`:'No zone selected':running?(job?.state==='acknowledged'?'Cleaning requested':job?'Cleaning job':paused?'Paused cleaning':'Cleaning in progress'):`${this._selected.size} room${this._selected.size===1?'':'s'} selected`));
-    roomCopy.append(this._el('small','room-summary',running&&job?.zones?.length?'Native rectangular cleaning assignment':this._zoneMode?(this._zone?'Drag inside to move, corners to resize, or outside to add a second zone.':'Drag on the map to select a rectangle.'):running?(selectedNames.length?(job?.source==='robot_current_task'?'Assigned rooms: ':job?'Requested rooms: ':'Reported current room: ')+selectedNames.join(' → '):'Full job room list unavailable'):(selectedNames.length?selectedNames.join(' → '):'Tap rooms on the map to select in cleaning order.')));
+    roomCopy.append(this._el('small','room-summary',running&&job?.zones?.length?'Native rectangular cleaning assignment':this._zoneMode?(this._zone?'Drag inside to move, corners to resize, or outside to add a second zone.':'Drag on the map to select a rectangle.'):running?(selectedNames.length?(job?.source==='robot_current_task'?'Assigned rooms: ':job?'Requested rooms: ':'Reported current room: ')+selectedNames.join(' → '):'Full job room list unavailable'):(selectedNames.length?selectedNames.join(' → '):trial?'Choose one room for a supervised, single-pass clean.':'Tap rooms on the map to select in cleaning order.')));
     roomHead.append(roomCopy);
     if(running&&jobRooms?.size&&!job?.zones?.length){const progress=this._el('div','room-job-list');const current=String(a.current_job_room??ma.display_overlay?.room??'');for(const rid of jobRooms){const row=this._el('div','room-job-row'+(String(rid)===current?' current':''));const ico=this._el('ha-icon');ico.setAttribute('icon',String(rid)===current?'mdi:robot-vacuum':'mdi:circle-outline');const p=job?.pass_timeline?.[rid];const note=p&&Number.isInteger(p.total)&&Number.isInteger(p.ended)&&Number.isInteger(p.started)?(p.ended===p.total?`${p.ended}/${p.total} passes ended`:String(rid)===current&&p.started?`Pass ${p.started}/${p.total} · ${p.ended} ended`:p.started?`${p.ended}/${p.total} passes ended`:`${p.total} pass${p.total===1?'':'es'} assigned`):(String(rid)===current?'Current room':'Assigned');row.append(ico,this._el('span','',ma.rooms?.[rid]||a.rooms?.[rid]||`Room ${rid}`),this._el('small','',note));progress.append(row);}roomCopy.append(progress);}
     if(!running&&this._zoneMode){roomHead.append(this._button('Clear','link',()=>{this._zone=null;this._preferencesOpen=false;this._render();},!this._zone));}
-    else if(!running){roomHead.append(this._button('All rooms','link',()=>{if(!this._selected.size)this._preferencesOpen=true;this._selected=new Set(eligible.map(([id])=>id));this._render();},!eligible.length),this._button('Clear','link',()=>{this._selected.clear();this._preferencesOpen=false;this._render();},!this._selected.size));}
-    if(mapEnabled&&!preview&&(configured||running))clean.append(roomHead);
-    if(!configured)clean.append(this._el('small','plan-note','Start new jobs in the Narwal app. Home Assistant can resume a paused job. Room and zone starts, cleaning preferences and plans still need verification for this model.'));
+    else if(!running&&!trial){roomHead.append(this._button('All rooms','link',()=>{if(!this._selected.size)this._preferencesOpen=true;this._selected=new Set(eligible.map(([id])=>id));this._render();},!eligible.length),this._button('Clear','link',()=>{this._selected.clear();this._preferencesOpen=false;this._render();},!this._selected.size));}
+    if(mapEnabled&&!preview&&(selectable||running))clean.append(roomHead);
+    if(trial&&mapEnabled&&!preview&&!running){
+      const chips=this._el('div','chips');
+      for(const [rid,name] of rooms){
+        const selected=this._selected.has(rid);
+        const chip=this._button(String(name)+(blocked.has(rid)?' (restricted)':''),'chip'+(selected?' selected':''),()=>this._choose(rid),blocked.has(rid));
+        chip.setAttribute('aria-pressed',String(selected));chips.append(chip);
+      }
+      clean.append(chips);
+    }
+    if(!selectable)clean.append(this._el('small','plan-note','Start new jobs in the Narwal app. Home Assistant can resume a paused job. Room and zone starts, cleaning preferences and plans still need verification for this model.'));
     if(!running&&this._zoneMode&&this._zone){const tools=this._el('div','chips');this._zoneRects().forEach((r,i)=>tools.append(this._button(`Remove zone ${i+1}`,'chip',()=>{this._setZoneRects(this._zoneRects().filter((_,j)=>i!==j));if(!this._zone)this._preferencesOpen=false;this._render();})));if(this._zoneRects().length===2)tools.append(this._button('Swap order','chip',()=>{this._setZoneRects([...this._zoneRects()].reverse());this._render();}));clean.append(tools);}
 
     if(!mapEnabled){toolbar.hidden=true;map.hidden=true;stamp.hidden=true;}if(preview)stamp.textContent='Read-only saved map';
@@ -740,6 +774,10 @@ class NarwalCloudCard extends HTMLElement {
         else{this._planDraft={name:'',...area,rooms:[],mode:'Vacuum and mop',fan:this._fan,humidity:this._humidity,passes:Math.min(2,this._passes),precision:null,days:[],time:null,enabled:false,allow_mop_drying:true,busy_retry_minutes:0,missed_recovery_minutes:0,zone_schedule_confirmed:false};this._planDraftId=null;}
         this._editingZonePlan=false;this._tab='plans';if(edit&&this._planDraftId!=null)this._planFocus={id:this._planDraftId,editor:true};this._render();
       },!available||(!edit&&(a.local_plans||[]).length>=20)));
+    }
+    if(trial&&!running&&mapEnabled&&!preview&&this._selected.size===1){
+      const rid=[...this._selected][0];
+      this._trialControls(clean,actions,a,id,Number(ma.map_id),Number(rid),selectedNames[0],startBlock);
     }
     if(configured&&!running&&!this._zoneMode&&mapEnabled&&!preview&&this._selected.size)actions.append(this._button('Start selected rooms','start',()=>{const chosen=[...this._selected].map(Number);this._call('vacuum','send_command',id,{command:'clean_rooms',params:{rooms:chosen,map_id:Number(ma.map_id),mode:this._mode,fan:this._fan,humidity:this._humidity,passes:this._passes,...(!this._roomPreferences&&this._precision!=null?{precision:this._precision}:{}),...(this._customSmart({mode:this._mode,room_preferences:this._roomPreferences,precision:this._precision,passes:this._passes})?{smart_clean:this._smartClean===true}:{}),...(this._roomPreferences?{room_preferences:this._roomPrefsFor(chosen,this._roomPreferences,{fan:this._fan,humidity:this._humidity,passes:this._passes,precision:this._precision})}:{})}},`Start ${this._mode.toLowerCase()} in ${chosen.length} selected room(s)?${(this._roomPreferences||this._precision!=null||this._passes===3)?' Experimental room preferences; supervise the first job.':''}${drying?" This may interrupt mop drying.":""}`);},!!startBlock||!this._selected.size));
     if(!running)actions.append(this._iconButton('mdi:home-import-outline','Dock',()=>this._call('vacuum','return_to_base',id),!available||!['cleaning','paused','returning','idle'].includes(state)||state==='docked'));if(actions.childElementCount)clean.append(actions);if(mapEnabled&&!preview&&(this._zoneMode?!!this._zone:!!this._selected.size)&&!running){if(startBlock)clean.append(this._el('div','selection-hint',startBlock));else if(drying)clean.append(this._el('div','selection-hint','Mop drying is active. Starting a clean may interrupt drying.'));}

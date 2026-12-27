@@ -34,7 +34,8 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         from integration.config_flow import NarwalMaintenanceOptionsFlow
         from integration.const import OPTION_REFRESH_MINUTES, OPTION_LIVE_STATUS, OPTION_ROOM_OVERRIDES
         flow = NarwalMaintenanceOptionsFlow()
-        flow.async_show_form = lambda **kw: kw["data_schema"]
+        flow.async_show_form = lambda **kw: kw["errors"] or kw["data_schema"]
+        flow.add_suggested_values_to_schema = lambda schema, values: schema
         flow.async_create_entry = lambda **kw: kw["data"]
         for product in (FLOW2_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID):
             flow.config_entry = NS(data={"product_id": product}, options={})
@@ -47,7 +48,10 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(saved.get(OPTION_Z_ULTRA_TRIAL, False), supported)
             for key in (OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_LIVE_STATUS, OPTION_Z_ULTRA_TRIAL):
                 saved = await flow.async_step_init({**params, key: False})
-                self.assertFalse(saved.get(OPTION_Z_ULTRA_TRIAL, False))
+                if supported and key != OPTION_Z_ULTRA_TRIAL:
+                    self.assertEqual(saved, {OPTION_Z_ULTRA_TRIAL: "trial_dependencies"})
+                else:
+                    self.assertFalse(saved.get(OPTION_Z_ULTRA_TRIAL, False))
 
     def robot(self, product=FREO_Z_ULTRA_PRODUCT_ID, enabled=True, **overrides):
         options = {OPTION_MAP: True, OPTION_VACUUM_CONTROLS: True,
@@ -75,7 +79,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
     async def test_read_only_labels(self):
         self.robot(enabled=False)
         self.assertEqual(self.live.profile.cleaning()["name"], "Freo Z Ultra")
-        for key, labels in (("fan_level", {1: "Noise Reduction", 2: None, 3: "Turbo", 4: "Max"}),
+        for key, labels in (("fan_level", {1: "Noise Reduction", 2: "Standard", 3: "Turbo", 4: "Max"}),
                             ("mop_humidity", {1: "Slightly dry", 2: "Standard", 3: "High"})):
             sensor = LiveSensor(self.live.coordinator, *next(s for s in SPECS if s[0] == key))
             self.live.values = lambda: {key: "reported", "data_freshness": "fresh", "last_status_update": None}
@@ -104,6 +108,46 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             await self.trial(fan=fan, humidity=humidity)
             self.assertEqual(self.writes(), [start_payload(self.map, [8], "Vacuum then mop", fan, humidity, 1)])
             self.assertEqual(self.live._exchange.await_count, 3)
+
+    async def test_card_presets(self):
+        for mode, fan, humidity in (("Vacuum then mop", 3, 1), ("Vacuum", 2, 2),
+                                    ("Mop", 2, 1), ("Vacuum and mop", 3, 1)):
+            self.robot()
+            await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, {
+                "map_id": 7, "room_id": 8, "mode": mode, "experimental_confirmed": True})
+            self.assertEqual(self.writes(), [start_payload(self.map, [8], mode, fan, humidity, 1)])
+
+    async def test_card_guards(self):
+        params = {"map_id": 7, "room_id": 8, "mode": "Vacuum", "experimental_confirmed": True}
+        for change in ({"mode": "Zone"}, {"mode": []}, {"room_id": [8, 9]},
+                       {"experimental_confirmed": 1}, {"passes": 2}, {"fan": 1}, {"map_id": 9}):
+            self.robot()
+            with self.assertRaises(HAError):
+                await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, {**params, **change})
+            self.assertFalse(self.writes())
+        for product, enabled in ((FREO_Z_ULTRA_PRODUCT_ID, False), (FREO_X_ULTRA_PRODUCT_ID, True)):
+            self.robot(product, enabled)
+            with self.assertRaises(HAError):
+                await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, params)
+            self.live._exchange.assert_not_awaited()
+
+    async def test_card_status_and_drying(self):
+        self.robot()
+        self.live.base = self.base
+        self.live.base_is_fresh = lambda: True
+        self.live.values = lambda: {"fan_level": "Strong", "mop_humidity": "Dry"}
+        self.base.update(fan_level_code=3, mop_humidity_code=1)
+        self.vacuum._settings_entities = self.vacuum._card_buttons = lambda: {}
+        attrs = self.vacuum.extra_state_attributes
+        self.assertEqual(attrs["suction_level"], "Turbo")
+        self.assertEqual(attrs["mop_humidity"], "Slightly dry")
+        self.assertIsNone(attrs["freo_z_ultra_start_block"])
+        self.assertTrue(attrs["clean_start_block_reason"])
+        self.base.update(parallel_tasks=[14], parallel_wash_statuses=[4])
+        self.assertIn("drying", self.vacuum.extra_state_attributes["freo_z_ultra_start_block"])
+        with self.assertRaisesRegex(HAError, "drying"):
+            await self.trial()
+        self.assertFalse(self.writes())
 
     async def test_reject_ambiguous_and_unobserved_inputs(self):
         self.robot()

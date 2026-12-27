@@ -113,6 +113,9 @@ class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
         is_z_ultra = self.config_entry.data.get("product_id") == FREO_Z_ULTRA_PRODUCT_ID
         errors = {}
         if user_input is not None:
+            if (is_z_ultra and user_input.get(OPTION_Z_ULTRA_TRIAL) is True
+                    and not all(user_input.get(k) for k in (OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS, OPTION_MAP))):
+                errors[OPTION_Z_ULTRA_TRIAL] = "trial_dependencies"
             try:
                 parse_room_overrides(user_input.get(OPTION_ROOM_OVERRIDES, "{}"))
             except ValueError:
@@ -168,4 +171,6 @@ class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(OPTION_ROOM_OVERRIDES, default=(user_input or {}).get(OPTION_ROOM_OVERRIDES, self.config_entry.options.get(OPTION_ROOM_OVERRIDES, "{}"))): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
             }
         )
+        if errors:
+            schema = self.add_suggested_values_to_schema(schema, user_input)
         return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

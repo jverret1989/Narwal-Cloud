@@ -25,7 +25,7 @@ from . import reset_verification as reset_check
 from .filter_probe import INFO_TOPIC, compare, decode_attention, reply_shape, snapshot
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
-from .cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID, Z_ULTRA_PAIRS, validate_cleaning
+from .cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID, z_ultra_settings_allowed, validate_cleaning
 from .advanced_protocol import WASH_RIBS
 from .polling import polling_policy, poll_due
 from .reliability import reconnect_delay, recover_silent_connection
@@ -1125,17 +1125,17 @@ class LiveStatus:
             return {**job,'state':'acknowledged'}
         return None
 
-    def clean_start_block_reason(self):
+    def clean_start_block_reason(self, *, z_ultra_trial=False):
         """Explain the cached status guard; actual starts still request fresh status."""
         if not self.maps_enabled or not self.controls_enabled:
             return 'Enable map and vacuum controls first.'
-        if not self.profile.cleaning(self.capability_flags)['configured_cleaning']:
+        if not (z_ultra_trial and self.z_ultra_trial_enabled) and not self.profile.cleaning(self.capability_flags)['configured_cleaning']:
             return 'Configured cleaning is not verified for this robot model.'
         if not self.base_is_fresh():
             return 'Waiting for fresh robot status.'
         if self.active_job_info():
             return 'A cleaning start is already acknowledged or active.'
-        return clean_start_block(self.base)
+        return clean_start_block(self.base, allow_mop_drying=not z_ultra_trial)
 
     async def _fresh_clean_start(self, allow_mop_drying):
         self.pending = None
@@ -1248,9 +1248,8 @@ class LiveStatus:
                     or type(expected_map_id) is not int or expected_map_id <= 0
                     or not isinstance(rooms, list) or len(rooms) != 1
                     or type(rooms[0]) is not int or rooms[0] <= 0
-                    or mode != 'Vacuum then mop' or type(passes) is not int or passes != 1
-                    or type(fan) is not int or type(humidity) is not int
-                    or (fan, humidity) not in Z_ULTRA_PAIRS
+                    or type(passes) is not int or passes != 1
+                    or not z_ultra_settings_allowed(mode, fan, humidity)
                     or any(v is not None for v in (zone, expected_grid, room_preferences, precision, smart_clean))):
                 raise ServiceValidationError('Freo Z Ultra trial disabled or unsupported parameters. No action sent.')
             rooms = list(rooms)

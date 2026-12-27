@@ -11,6 +11,21 @@ FREO_X_ULTRA_PRODUCT_ID = 'EHf6cRNRGT'
 FREO_Z_ULTRA_PRODUCT_ID = 'hEA7OEshlx'
 # Issue #4, EU firmware v01.13.11.02. Readings are not proof of command support.
 Z_ULTRA_PAIRS = frozenset({(3, 1), (4, 2), (1, 3)})
+# One pass per trial. Unused settings are omitted by start_payload.
+Z_ULTRA_PRESETS = {
+    'Vacuum then mop': (3, 1),
+    'Vacuum': (2, 2),
+    'Mop': (2, 1),
+    'Vacuum and mop': (3, 1),
+}
+
+
+def z_ultra_settings_allowed(mode, fan, humidity):
+    if not isinstance(mode, str) or type(fan) is not int or type(humidity) is not int:
+        return False
+    if mode == 'Vacuum then mop':
+        return (fan, humidity) in Z_ULTRA_PAIRS
+    return Z_ULTRA_PRESETS.get(mode) == (fan, humidity)
 
 PROFILES = {
     FLOW2_PRODUCT_ID: {
@@ -33,8 +48,8 @@ UNKNOWN = {'name': 'Unrecognized model', 'status': 'unverified',
 
 
 PROFILES[FREO_Z_ULTRA_PRODUCT_ID] = {
-    **UNKNOWN, 'name': 'Freo Z Ultra', 'status': 'community-tested reads',
-    'fan': [[1, 'Noise Reduction'], [3, 'Turbo'], [4, 'Max']],
+    **UNKNOWN, 'name': 'Freo Z Ultra', 'status': 'community-tested single-room Vacuum then mop',
+    'fan': [[1, 'Noise Reduction'], [2, 'Standard'], [3, 'Turbo'], [4, 'Max']],
     'humidity': [[1, 'Slightly dry'], [2, 'Standard'], [3, 'High']],
     'experimental': ['freo_z_ultra_room_trial'],
 }

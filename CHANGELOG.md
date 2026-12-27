@@ -1,3 +1,11 @@
+## v0.28.15 - Freo Z Ultra dashboard trials (card v0.23.7)
+
+- Start a supervised, single-pass clean in one room from the bundled dashboard. [Issue #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8118143296) confirmed Vacuum then mop with Turbo and Slightly dry. Vacuum, Mop and Vacuum and mop are experimental and await hardware testing.
+- Standard suction now maps to code 2. Freo Z Ultra vacuum attributes use Narwal app labels. Update automations that compare the old text labels or use the numeric codes.
+- The options form explains missing prerequisites. Trials wait for idle, docked status and do not interrupt drying or disinfection. The ordinary Start action remains resume-only. Multi-room starts, zones and scheduled plans remain disabled for this model.
+
+Update in HACS, restart Home Assistant, then refresh the dashboard. Check the [setup and test instructions](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.15/docs/features.md#freo-z-ultra-single-room-trial). The trial stays off by default and retains an existing opt-in. Confirming a start can move the robot immediately.
+
 ## v0.28.14 - Freo Z Ultra recognition and single-room trial
 
 - Recognizes product ID `hEA7OEshlx`. The Suction level and Mop humidity sensors expose the app labels confirmed in [issue #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8113097030). Standard suction is awaiting a live reading. The tester confirmed that reseating the station bag resolved result 27.
