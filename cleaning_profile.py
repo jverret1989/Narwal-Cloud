@@ -10,6 +10,9 @@ FLOW2_PRODUCT_ID = 'iSuVlI1If2'
 FREO_X_ULTRA_PRODUCT_ID = 'EHf6cRNRGT'
 X_ULTRA_ROOM_MODES = ('Vacuum', 'Mop', 'Vacuum and mop', 'Vacuum then mop')
 FREO_Z_ULTRA_PRODUCT_ID = 'hEA7OEshlx'
+# Models allowed to use the opt-in dashboard room trial. The Freo X Ultra
+# entry is experimental: it reuses the community-tested Freo Z Ultra presets.
+ROOM_TRIAL_PRODUCT_IDS = frozenset({FREO_Z_ULTRA_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID})
 # Preserve the original single-room YAML contract from v0.28.14.
 Z_ULTRA_PAIRS = frozenset({(3, 1), (4, 2), (1, 3)})
 # Community-tested one-pass presets. Unused settings are omitted by start_payload.
@@ -59,9 +62,13 @@ PROFILES[FREO_Z_ULTRA_PRODUCT_ID] = {
 
 def cleaning_profile(product_id, flags=None):
     result = deepcopy(PROFILES.get(str(product_id), UNKNOWN))
-    # Issue #3 confirms telemetry, maps and settings reads only.
+    # PR #5 confirms single-room Vacuum and Vacuum and mop on X Ultra.
     if product_id == FREO_X_ULTRA_PRODUCT_ID:
-        result.update(name='Freo X Ultra', status='community-tested reads')
+        result.update(name='Freo X Ultra', status='community-tested reads; experimental room trial',
+                      fan=[[1, 'Noise Reduction'], [2, 'Standard'], [3, 'Turbo'], [4, 'Max']],
+                      humidity=[[1, 'Slightly dry'], [2, 'Standard'], [3, 'High']],
+                      passes=[[1, '1×'], [2, '2×']],
+                      experimental=['freo_z_ultra_room_trial'])
     if (flags or {}).get('multi_zone_clean') is False:
         result['zone'] = False
     return result

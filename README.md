@@ -57,7 +57,7 @@ In the card, open Settings → About Narwal – Cloud to see the product ID, act
 | Narwal Flow 2 | Development model; partial real-device validation, ongoing testing |
 | Narwal Flow | Not verified; testers welcome |
 | Freo Z Ultra (`hEA7OEshlx`) | [Community report #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8125406794) confirms all four single-room presets. The [opt-in dashboard trial](docs/features.md#freo-z-ultra-room-cleaning) adds ordered room selection, adjustable suction and humidity, and one or two cycles. Ordinary Start remains resume-only and plans cannot run. |
-| Freo X Ultra (`EHf6cRNRGT`) | [Community report #3](https://github.com/jverret1989/Narwal-Cloud/issues/3) confirms US login, consumables, telemetry, errors, maps, history and settings reads. Writes remain unverified. |
+| Freo X Ultra (`EHf6cRNRGT`) | [Community report #3](https://github.com/jverret1989/Narwal-Cloud/issues/3) confirms US login, consumables, telemetry, errors, maps, history and settings reads. [@noanflaherty tested single-room Vacuum and Vacuum and mop](https://github.com/jverret1989/Narwal-Cloud/pull/5). |
 | Freo Z, Z10 series, Freo X and X Plus | Not verified. Testers welcome. |
 | Other Narwal models | Unknown; testers welcome |
 
@@ -65,7 +65,7 @@ A successful login does **not** guarantee that maps, station controls or advance
 
 ### Freo X Ultra testing
 
-For product ID `EHf6cRNRGT`, the optional [room cleaning and Assist trial](docs/features.md#freo-x-ultra-room-cleaning-and-assist) adds Home Assistant area cleaning and explicit room actions. This integration has only tested those requests offline. The trial defaults off. Freo Pro requires separate identification and verification.
+For product ID `EHf6cRNRGT`, the optional [room cleaning and Assist trial](docs/features.md#freo-x-ultra-room-cleaning-and-assist) offers independent dashboard and Home Assistant area controls. Both default off. Assist testing is still needed. Freo Pro requires separate identification and verification.
 
 On firmware `v01.09.01.00`, the [issue #3 tester](https://github.com/jverret1989/Narwal-Cloud/issues/3) reported **Vacuum and mop** and **Vacuum then mop**, each with Freo Mind or Custom settings. Custom offers Noise Reduction, Standard, Turbo and Max suction, plus Slightly dry, Standard and High mop humidity.
 

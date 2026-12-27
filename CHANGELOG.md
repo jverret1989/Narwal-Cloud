@@ -1,3 +1,13 @@
+## v0.28.18 - Freo X Ultra dashboard and Assist controls (card v0.23.10)
+
+Thanks to [@noanflaherty](https://github.com/noanflaherty) for contributing the Freo X Ultra dashboard integration and testing it on firmware v01.09.01.00 in [PR #5](https://github.com/jverret1989/Narwal-Cloud/pull/5).
+
+- The contributor verified single-room Vacuum and Vacuum and mop, plus Stop and Dock. Mop, Vacuum then mop, multiple rooms, changed preferences and two cycles still need hardware tests.
+- Dashboard and Assist controls have separate switches. Existing Assist settings are preserved. Both the initial X Ultra dashboard selection and generic area requests use vacuum-only cleaning.
+- Wait for dock tasks to finish. The contributor reported dust-bag drying blocked starts for over 40 minutes on their unit.
+
+Update in HACS, restart Home Assistant and refresh the dashboard. In the integration options, enable live MQTT, vacuum controls, map and room cleaning, then choose dashboard controls, area and Assist controls, or both. [Setup instructions](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.18/docs/features.md#freo-x-ultra-room-cleaning-and-assist).
+
 ## v0.28.17 - Freo X Ultra room cleaning and Assist trial (card v0.23.9)
 
 - Freo X Ultra owners (product ID `EHf6cRNRGT`) can opt into Home Assistant area cleaning. Map vacuum segments to areas and expose the vacuum to Assist. Area requests start one vacuum-only pass. A changed room name or floor requires checking the mapping again.

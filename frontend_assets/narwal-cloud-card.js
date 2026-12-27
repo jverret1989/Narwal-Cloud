@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.23.9 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.10 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -119,7 +119,9 @@ class NarwalCloudCard extends HTMLElement {
       ['Vacuum and mop','mdi:robot-vacuum-variant',3,1]
     ].filter(([mode])=>a.freo_z_ultra_trial_modes.includes(mode));
     if(!presets.length)return;
-    const [mode,,defaultFan,defaultHumidity]=presets.find(([name])=>name===this._trialMode)||presets[0];
+    const xUltra=this._profile(a).name==='Freo X Ultra';
+    const selectedMode=this._trialMode??(xUltra?'Vacuum':'Vacuum then mop');
+    const [mode,,defaultFan,defaultHumidity]=presets.find(([name])=>name===selectedMode)||presets[0];
     const tiles=this._el('div','mode-tiles');
     for(const [name,icon] of presets){
       const tile=this._button('','mode-tile'+(mode===name?' active':''),()=>{if(mode!==name){this._trialMode=name;this._trialPrefs={};}this._render();});
@@ -151,7 +153,8 @@ class NarwalCloudCard extends HTMLElement {
       if(mode!=='Mop')summary.push(defaultFan===2?'Standard suction':'Turbo suction');
       if(mode!=='Vacuum')summary.push('Slightly dry mop');
     }
-    const preset=rooms.length===1&&passes===1&&fan===defaultFan&&humidity===defaultHumidity;
+    const verifiedMode=!xUltra||['Vacuum','Vacuum and mop'].includes(mode);
+    const preset=verifiedMode&&rooms.length===1&&passes===1&&fan===defaultFan&&humidity===defaultHumidity;
     const status=preset?'Community tested':'Experimental';
     const settings=[status,mode,passes+'×',...summary].join(' · ');
     clean.append(this._el('small','plan-note',settings));
@@ -490,7 +493,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.9'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.10'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));

@@ -41,7 +41,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         for product in (FLOW2_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, "unknown"):
             flow.config_entry = NS(data={"product_id": product}, options={})
             fields = await flow.async_step_init()
-            supported = product == FREO_Z_ULTRA_PRODUCT_ID
+            supported = product in (FREO_Z_ULTRA_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID)
             self.assertEqual(OPTION_Z_ULTRA_TRIAL in fields, supported)
             self.assertEqual(OPTION_X_ULTRA_ROOMS in fields, product == FREO_X_ULTRA_PRODUCT_ID)
             params = {key: True for key in fields}
@@ -52,7 +52,12 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(saved[OPTION_X_ULTRA_ROOMS])
                 for key in (OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_LIVE_STATUS):
                     self.assertEqual(await flow.async_step_init({**params, key: False}),
-                                     {OPTION_X_ULTRA_ROOMS: "trial_dependencies"})
+                                     {OPTION_X_ULTRA_ROOMS: "trial_dependencies", OPTION_Z_ULTRA_TRIAL: "trial_dependencies"})
+                for enabled, disabled in ((OPTION_X_ULTRA_ROOMS, OPTION_Z_ULTRA_TRIAL),
+                                          (OPTION_Z_ULTRA_TRIAL, OPTION_X_ULTRA_ROOMS)):
+                    saved = await flow.async_step_init({**params, disabled: False})
+                    self.assertTrue(saved[enabled])
+                    self.assertFalse(saved[disabled])
                 continue
             for key in (OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_LIVE_STATUS, OPTION_Z_ULTRA_TRIAL):
                 saved = await flow.async_step_init({**params, key: False})
@@ -94,6 +99,18 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         await self.vacuum.async_clean_segments(["7:8"])
         # One sweep, room 8, map 7. No humidity or mop cycle fields.
         self.assertEqual(self.writes(), [bytes.fromhex("0a16 0807 1210 0a04 0801 1008 1206 0802 1002 2801 1801 2801")])
+
+    async def test_independent_x_ultra_controls(self):
+        for dashboard, assist in ((True, False), (False, True), (True, True), (False, False)):
+            self.robot(FREO_X_ULTRA_PRODUCT_ID, dashboard, **{OPTION_X_ULTRA_ROOMS: assist})
+            self.assertEqual(bool(self.vacuum._attr_supported_features & 256), assist)
+            if dashboard:
+                await self.configured_trial(mode="Vacuum", passes=1, fan=2, rooms=[8])
+                self.assertEqual(self.writes(), [start_payload(self.map, [8], "Vacuum", 2, 2, 1)])
+            else:
+                with self.assertRaises(HAError):
+                    await self.configured_trial()
+                self.assertFalse(self.writes())
 
     async def test_x_ultra_mapping_guards(self):
         self.robot(FREO_X_ULTRA_PRODUCT_ID, **{OPTION_X_ULTRA_ROOMS: True})
@@ -143,7 +160,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("flow_2_app_label", attrs)
 
     async def test_opt_in_and_product_guards(self):
-        for product in (FLOW2_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, "hea7oeshLX", "unknown"):
+        for product in (FLOW2_PRODUCT_ID, "hea7oeshLX", "ehf6cRNRGT", "unknown"):
             self.robot(product)
             with self.assertRaises(HAError):
                 await self.trial()
@@ -195,7 +212,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HAError):
                 await self.configured_trial(**change)
             self.assertFalse(self.writes())
-        for product, enabled in ((FREO_X_ULTRA_PRODUCT_ID, True), (FLOW2_PRODUCT_ID, True),
+        for product, enabled in ((FREO_X_ULTRA_PRODUCT_ID, False), (FLOW2_PRODUCT_ID, True),
                                  (FREO_Z_ULTRA_PRODUCT_ID, False)):
             self.robot(product, enabled)
             with self.assertRaises(HAError):
@@ -215,11 +232,23 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HAError):
                 await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, {**params, **change})
             self.assertFalse(self.writes())
-        for product, enabled in ((FREO_Z_ULTRA_PRODUCT_ID, False), (FREO_X_ULTRA_PRODUCT_ID, True)):
+        for product, enabled in ((FREO_Z_ULTRA_PRODUCT_ID, False), (FREO_X_ULTRA_PRODUCT_ID, False),
+                                 (FLOW2_PRODUCT_ID, True)):
             self.robot(product, enabled)
             with self.assertRaises(HAError):
                 await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, params)
             self.live._exchange.assert_not_awaited()
+
+    async def test_x_ultra_uses_same_trial_payload(self):
+        for mode in ("Vacuum", "Vacuum and mop"):
+            params = {"map_id": 7, "room_id": 8, "mode": mode, "experimental_confirmed": True}
+            self.robot()
+            await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, params)
+            expected = self.writes()
+            self.assertTrue(expected)
+            self.robot(FREO_X_ULTRA_PRODUCT_ID)
+            await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, params)
+            self.assertEqual(self.writes(), expected)
 
     async def test_card_status_and_drying(self):
         self.robot()

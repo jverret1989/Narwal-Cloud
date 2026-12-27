@@ -7,7 +7,7 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .advanced_protocol import parse_room_overrides
-from .cleaning_profile import FREO_X_ULTRA_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID
+from .cleaning_profile import FREO_X_ULTRA_PRODUCT_ID, ROOM_TRIAL_PRODUCT_IDS
 from .cloud import CloudClient, CloudError
 from .const import (
     DEFAULT_REFRESH_MINUTES,
@@ -111,15 +111,16 @@ class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
-        room_option = {
-            FREO_Z_ULTRA_PRODUCT_ID: OPTION_Z_ULTRA_TRIAL,
-            FREO_X_ULTRA_PRODUCT_ID: OPTION_X_ULTRA_ROOMS,
-        }.get(self.config_entry.data.get("product_id"))
+        product = self.config_entry.data.get("product_id")
+        room_options = [OPTION_Z_ULTRA_TRIAL] if product in ROOM_TRIAL_PRODUCT_IDS else []
+        if product == FREO_X_ULTRA_PRODUCT_ID:
+            room_options.append(OPTION_X_ULTRA_ROOMS)
         errors = {}
         if user_input is not None:
-            if (room_option and user_input.get(room_option) is True
-                    and not all(user_input.get(k) for k in (OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS, OPTION_MAP))):
-                errors[room_option] = "trial_dependencies"
+            if not all(user_input.get(k) for k in (OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS, OPTION_MAP)):
+                for key in room_options:
+                    if user_input.get(key) is True:
+                        errors[key] = "trial_dependencies"
             try:
                 parse_room_overrides(user_input.get(OPTION_ROOM_OVERRIDES, "{}"))
             except ValueError:
@@ -141,7 +142,7 @@ class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
                    for key in (OPTION_MAP_AUTO, OPTION_MAP_CACHE)},
                 OPTION_PLANS: bool(rooms_enabled and user_input[OPTION_PLANS]),
             }
-            if room_option:
+            for room_option in room_options:
                 options[room_option] = bool(rooms_enabled and user_input.get(room_option) is True)
             return self.async_create_entry(title="", data=options)
 
@@ -167,8 +168,7 @@ class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(OPTION_VACUUM_CONTROLS, default=self.config_entry.options.get(OPTION_VACUUM_CONTROLS, False)): bool,
                 vol.Required(OPTION_STATION_CONTROLS, default=self.config_entry.options.get(OPTION_STATION_CONTROLS, False)): bool,
                 vol.Required(OPTION_CLEANING_PREFERENCES, default=self.config_entry.options.get(OPTION_CLEANING_PREFERENCES, False)): bool,
-                **({vol.Required(room_option, default=self.config_entry.options.get(room_option, False)): bool}
-                   if room_option else {}),
+                **{vol.Required(key, default=self.config_entry.options.get(key, False)): bool for key in room_options},
                 **{vol.Required(key, default=self.config_entry.options.get(key, key == OPTION_MAP_AUTO)): bool for key in (OPTION_RESET, OPTION_MAP, OPTION_HISTORY, OPTION_MAP_AUTO, OPTION_MAP_CACHE, OPTION_SETTINGS, OPTION_PLANS)},
                 vol.Optional(OPTION_ROOM_OVERRIDES, default=(user_input or {}).get(OPTION_ROOM_OVERRIDES, self.config_entry.options.get(OPTION_ROOM_OVERRIDES, "{}"))): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
             }

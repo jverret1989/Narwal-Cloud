@@ -25,7 +25,7 @@ from . import reset_verification as reset_check
 from .filter_probe import INFO_TOPIC, compare, decode_attention, reply_shape, snapshot
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
-from .cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID, z_ultra_settings_allowed, validate_cleaning
+from .cleaning_profile import ROOM_TRIAL_PRODUCT_IDS, z_ultra_settings_allowed, validate_cleaning
 from .cleaning_profile import FREO_X_ULTRA_PRODUCT_ID, X_ULTRA_ROOM_MODES
 from .advanced_protocol import WASH_RIBS
 from .polling import polling_policy, poll_due
@@ -200,7 +200,7 @@ class LiveStatus:
             and entry.options.get(OPTION_X_ULTRA_ROOMS) is True
         )
         self.z_ultra_trial_enabled = (
-            coordinator.product_id == FREO_Z_ULTRA_PRODUCT_ID
+            coordinator.product_id in ROOM_TRIAL_PRODUCT_IDS
             and self.maps_enabled and self.controls_enabled
             and entry.options.get(OPTION_Z_ULTRA_TRIAL) is True
         )
@@ -1262,14 +1262,14 @@ class LiveStatus:
             allow_mop_drying = False
         elif z_ultra_trial:
             # Never let the trial unlock general starts, plans or preference writes.
-            if (not self.z_ultra_trial_enabled or self.profile.product_id != FREO_Z_ULTRA_PRODUCT_ID
+            if (not self.z_ultra_trial_enabled or self.profile.product_id not in ROOM_TRIAL_PRODUCT_IDS
                     or type(expected_map_id) is not int or expected_map_id <= 0
                     or not isinstance(rooms, list) or not rooms
                     or any(type(rid) is not int or rid <= 0 for rid in rooms)
                     or len(set(rooms)) != len(rooms)
                     or not z_ultra_settings_allowed(mode, fan, humidity, passes)
                     or any(v is not None for v in (zone, expected_grid, room_preferences, precision, smart_clean))):
-                raise ServiceValidationError('Freo Z Ultra trial disabled or unsupported parameters. No action sent.')
+                raise ServiceValidationError('Dashboard room trial disabled or unsupported parameters. No action sent.')
             rooms = list(rooms)
             allow_mop_drying = False
         elif not self.profile.cleaning(self.capability_flags)['configured_cleaning']:

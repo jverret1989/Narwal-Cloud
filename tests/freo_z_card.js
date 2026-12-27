@@ -82,4 +82,19 @@ assert(find('Start one room').disabled);
 a.freo_z_ultra_trial_enabled=false;card._render();
 assert(!find('Start one room'));
 assert.equal(card._selected.size,0);
-console.log('Freo Z Ultra card checks passed');
+a.model_profile.cleaning_preferences.name='Freo X Ultra';
+a.freo_x_ultra_rooms_enabled=true;
+a.freo_z_ultra_start_block=null;
+a.freo_z_ultra_trial_enabled=true;
+card._render();
+find('Hall').click();
+find('Start one room').click();
+assert.equal(calls.at(-1)[3].params.mode,'Vacuum');
+assert(calls.at(-1)[4].includes('Community tested'));
+for(const mode of ['Mop','Vacuum then mop','Vacuum and mop']){
+  find(mode).parent.click();
+  find('Start one room').click();
+  assert.equal(calls.at(-1)[3].params.mode,mode);
+  assert(calls.at(-1)[4].includes(mode==='Vacuum and mop'?'Community tested':'Experimental'));
+}
+console.log('Freo X and Z Ultra card checks passed');

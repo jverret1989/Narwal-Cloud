@@ -2,7 +2,7 @@
 from homeassistant.components.vacuum import StateVacuumEntity, VacuumActivity, VacuumEntityFeature
 from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN, VERSION, OPTION_Z_ULTRA_TRIAL
-from .cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID, Z_ULTRA_PAIRS, Z_ULTRA_PRESETS
+from .cleaning_profile import ROOM_TRIAL_PRODUCT_IDS, Z_ULTRA_PAIRS, Z_ULTRA_PRESETS
 from .cleaning_profile import X_ULTRA_ROOM_MODES
 from .zone_protocol import zone_rectangles
 from .control_protocol import activity_name, PREFERENCE_OPTIONS, command_allowed
@@ -116,7 +116,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
     @property
     def extra_state_attributes(self):
         v = self.live.values()
-        if self.live.profile.product_id == FREO_Z_ULTRA_PRODUCT_ID and self.live.base_is_fresh():
+        if self.live.profile.product_id in ROOM_TRIAL_PRODUCT_IDS and self.live.base_is_fresh():
             profile = self.live.profile.cleaning(self.live.capability_flags)
             v = dict(v)
             for key, setting in (('fan_level', 'fan'), ('mop_humidity', 'humidity')):
@@ -219,7 +219,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 if params.get('mode') != 'Vacuum':
                     required.add('humidity')
                 if set(params) != required or params['experimental_confirmed'] is not True:
-                    raise ServiceValidationError('Check room settings and confirm the Freo Z Ultra trial.')
+                    raise ServiceValidationError('Check room settings and confirm the dashboard room trial.')
                 return await self.live.async_start_clean(
                     params['rooms'], params['mode'], params.get('fan', 2), params.get('humidity', 2),
                     params['passes'], expected_map_id=params['map_id'], z_ultra_trial=True,
