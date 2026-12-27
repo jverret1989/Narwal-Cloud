@@ -37,6 +37,7 @@ SPECS = (
     ('capabilities','Detected capabilities','mdi:list-status',None,None,True),
     ('filter_probe','Station filter diagnostics','mdi:clipboard-search-outline',None,None,True),
     ('reset_observation','Reset observation','mdi:timer-outline',None,None,True),
+    ('consumable_reset_diagnostics','Consumable reset diagnostics','mdi:clipboard-check-outline',None,None,True),
 )
 
 class LiveSensor(SensorEntity):
@@ -69,6 +70,8 @@ class LiveSensor(SensorEntity):
 
     @property
     def native_value(self):
+        if self.key == "consumable_reset_diagnostics":
+            return self.live.reset_diagnostics["status"]
         if self.key == "reset_observation":
             return self.live.reset_observation["status"]
         if self.key == "filter_probe":
@@ -83,6 +86,8 @@ class LiveSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self):
+        if self.key == "consumable_reset_diagnostics":
+            return dict(self.live.reset_diagnostics)
         if self.key == "reset_observation":
             return dict(self.live.reset_observation)
         if self.key == "filter_probe":

@@ -1,3 +1,10 @@
+## v0.28.13 - Verify experimental replacement resets against the cloud
+
+- The Dust Bin Filter, Side Brush, Main/Roller Brush and Station Bag buttons now send a packed replacement ID once. Only one replacement can be in progress. These commands still need verification on Flow 2 hardware.
+- Home Assistant checks cloud usage after roughly 3, 10 and, if necessary, 30 seconds, even if the MQTT reply times out. A partial drop is insufficient. See [Consumable reset diagnostics](docs/features.md#consumable-reset-diagnostics) for the target, readings and any unexpected changes.
+- **Reset in HA** for the station filter and Sensors stays local. A detected drop in station filter usage or a change in rated lifetime clears the previous adjustment, including when cleaning resumes before the next poll.
+- Update through HACS and restart Home Assistant. Only reset a part after replacing it. Check the Narwal app before taking further action if verification is inconclusive.
+
 ## v0.28.12 - Retire the Flow 2 Wash Ribs experiment
 
 - Removed the experimental button and its MQTT command. Setup removes the old button from the entity registry, including disabled entries. Remove any references to it from custom dashboards or automations.

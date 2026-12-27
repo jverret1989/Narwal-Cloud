@@ -98,7 +98,13 @@ class MaintenanceCoordinator(DataUpdateCoordinator):
         self.consecutive_failures = 0
         self.update_interval = timedelta(minutes=self.refresh_minutes)
         self.last_success_at = dt_util.utcnow()
-        # An app reset starts a new cloud cycle. Discard the old local baseline.
+        await self.async_reconcile_reminders(data)
+        return data
+
+    async def async_reconcile_reminders(self, data):
+        """Apply the same local reminder rules to polls and reset readbacks."""
+        # A reset can be followed by more cleaning before the next poll.
+        # A drop still invalidates the old baseline even if usage exceeds it.
         offsets = {}
         for code, baseline in self.filter_offsets.items():
             current = data.get(code)
@@ -106,11 +112,10 @@ class MaintenanceCoordinator(DataUpdateCoordinator):
             if current is None:
                 offsets[code] = baseline
             elif current.used >= baseline and not (
-                current.sensor_reminder and previous and
+                current.local_reminder and previous and
                 (current.used < previous.used or current.total != previous.total)
             ):
                 offsets[code] = baseline
         if offsets != self.filter_offsets:
             await self.filter_store.async_save(offsets)
             self.filter_offsets = offsets
-        return data

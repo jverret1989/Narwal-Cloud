@@ -2,7 +2,7 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.28.12. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.28.13. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
@@ -32,7 +32,7 @@ The Parts tab uses photos for recognized parts and icons for other parts. The ba
 
 The Dock tab lists station bag and dust box readings separately. With fresh live status, the card displays installation or abnormal readings and reported error codes across tabs. The Flow 2 station bag reading can be unreliable. If a dock issue is missing or persists after reseating, compare **Station bag status**, **Dust box status** and **Reported robot and station error codes** during the fault and after it clears.
 
-For the Base Station Replaceable Cleaning Filter, **Reset in HA** restarts the reminder after cleaning using the current cloud usage as a baseline. This only changes Home Assistant. It needs maintenance resets enabled and a successful cloud refresh. The reminder advances when Narwal reports more usage. If the cloud counter stops increasing or you want to clear the Narwal app reminder, reset it in the Narwal app. A cloud reading below the saved baseline clears the local adjustment.
+For the Base Station Replaceable Cleaning Filter, **Reset in HA** restarts the reminder after cleaning using the current cloud usage as a baseline. This only changes Home Assistant. It needs maintenance resets enabled and a successful cloud refresh. The reminder advances when Narwal reports more usage. If the cloud counter stops increasing or you want to clear the Narwal app reminder, reset it in the Narwal app. The local adjustment clears when a refresh detects lower usage, a change in rated lifetime, or usage below the saved baseline. If a reset and enough subsequent cleaning occur between polls, a reset may be impossible to detect.
 
 ### When the Sensors reminder differs from the app
 
@@ -41,6 +41,20 @@ Use **Refresh cloud consumables** to recheck the usage counter. With live status
 If the Narwal app still shows Sensors at 100% after reopening it and the cloud reading has not caught up, **Reset in HA** on the Sensors row starts an optional local reminder. Maintenance resets must be enabled. Use this only after cleaning the sensors and confirming the app reading. The integration checks the usage again before applying the adjustment. It sends no reset to the robot or cloud.
 
 The local reminder subtracts the starting usage from later cloud readings. The card shows the cloud percentage alongside the adjusted reminder. The entity attributes include `cloud_used_seconds`, `cloud_total_seconds`, `cloud_remaining_percent` and `local_adjustment`. A drop in reported usage clears the offset. Use **Use Narwal cloud Sensors counter** on the device to undo the adjustment manually.
+
+### Consumable reset diagnostics
+
+With live status enabled, open the device in Home Assistant and look under **Diagnostic** for **Consumable reset diagnostics**. It reports the most recent experimental replacement command since integration startup. Before the first attempt it shows **No attempt**. The integration also includes this report in downloaded diagnostics. Local reminders, manual app resets and the read-only reset listener are separate.
+
+The supported replacement IDs are Dust Bin Filter (1), Side Brush (3), Main/Roller Brush (5) and Station Bag (20). These are experimental on Flow 2. The [Freo Z10 side brush report](https://github.com/nozma/narwal-status/blob/88aad11b03d1a023e4ee0bfc2ef720bea542c269/docs/reference.md#L14-L21) concerns a different model.
+
+After replacing a part, wait for the robot to be idle and docked. Press the matching button once. HA checks for a unique part with positive usage and sends one packed MQTT command. A second replacement request is blocked during verification. After the reply or timeout, HA waits 3 seconds, then 7 more, then 20 more if needed. Network delays can extend this window. A rate limit stops the checks. The integration never resends the reset.
+
+- **Cloud reset verified** means the latest check found zero usage for the same part, a matching inventory and unchanged other counters. This confirms the cloud reading. Reopen Parts and Consumables to check the app display.
+- **Unexpected changes** means a part identity, rated lifetime or unrelated usage changed, or the target became ambiguous. Review the affected codes even if a later reading returned to normal.
+- **Unconfirmed** or **Interrupted** means the result is uncertain. Check the app and use **Refresh cloud consumables** instead of pressing reset again.
+
+The attributes include the component code, replacement ID, MQTT reply status, UTC timestamps, before and latest successful after readings in seconds, and individual checks. If a read fails, the after snapshot may be older than the final check. No raw MQTT frames, credentials or maps are included in this report.
 
 ### Station filter diagnostics
 

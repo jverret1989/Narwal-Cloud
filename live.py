@@ -21,6 +21,7 @@ from .live_protocol import TOPICS, auth_frame, base_values, decode_response, dec
 from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, DOMAIN, OPTION_MAP_AUTO, OPTION_MAP_CACHE
 from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, CURRENT_TASK_TOPIC, decode_current_task, decode_map, render_png, start_payload, reset_payload, reset_item
 from .history_tracker import HistoryTracker
+from . import reset_verification as reset_check
 from .filter_probe import INFO_TOPIC, compare, decode_attention, reply_shape, snapshot
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
@@ -74,9 +75,9 @@ def single_flight(key):
 
 
 def action_key(name, args, kwargs):
-    # Per command/setting/counter; starts share a single guard regardless of rooms.
-    if name in ('async_control', 'async_set_setting', 'async_reset'):
-        field = {'async_control':'command', 'async_set_setting':'key', 'async_reset':'item_code'}[name]
+    # Starts share one guard. Resets share another to isolate cloud comparisons.
+    if name in ('async_control', 'async_set_setting'):
+        field = {'async_control':'command', 'async_set_setting':'key'}[name]
         value = args[0] if args else kwargs.get(field)
         return (name, str(value))
     return (name,)
@@ -222,6 +223,7 @@ class LiveStatus:
         self.control_lock = asyncio.Lock()
         self.filter_capture_lock = asyncio.Lock()
         self.filter_unmatched_replies = 0
+        self.reset_diagnostics = {"status": "No attempt"}
         self.reset_observation = {"status": "Inactive"}
         self._watch_mid = None
         self._watch_timer = None
@@ -1463,44 +1465,93 @@ class LiveStatus:
 
     @single_flight(action_key)
     async def async_reset(self, item_code, expected_enum):
+        """Send one replacement command, then independently check cloud usage."""
+        from .cloud import CloudError
+
         if not self.resets_enabled:
-            raise ServiceValidationError('Maintenance reset buttons are disabled.')
+            raise ServiceValidationError("Maintenance reset buttons are disabled.")
+        coordinator = self.coordinator
+
+        async def read_counters():
+            return await coordinator.client.consumables(coordinator.device_id, coordinator.product_id)
+
         async with self.control_lock:
             await self._fresh_idle()
-            # Read actual cloud counter before the irreversible action.
-            from .cloud import CloudError
             try:
-                data=await self.coordinator.client.consumables(self.coordinator.device_id,self.coordinator.product_id)
+                before = await read_counters()
             except CloudError:
-                raise HomeAssistantError('Cannot retrieve current cloud counters. No reset sent.') from None
-            before=data.get(item_code)
-            if not before or reset_item(before)!=expected_enum or before.used<=0 or sum(reset_item(x)==expected_enum for x in data.values())!=1:
-                raise ServiceValidationError('Reset target is ambiguous, unsupported, or already zero. No reset sent.')
+                raise HomeAssistantError("Cannot retrieve current cloud counters. No reset sent.") from None
+            target = before.get(item_code)
+            if (not target or reset_item(target) != expected_enum or target.used <= 0
+                    or sum(reset_item(x) == expected_enum for x in before.values()) != 1):
+                raise ServiceValidationError("Reset target is ambiguous, unsupported, or already zero. No reset sent.")
+            payload = reset_payload(expected_enum)
             await self._fresh_idle()
-            self.control_last_result={'command':'reset_consumable','outcome':'pending'}
-            try:
-                reply=await self._exchange(RESET_TOPIC,reset_payload(expected_enum))
-            except HomeAssistantError:
-                self.control_last_result={'command':'reset_consumable','outcome':'unconfirmed'}
+            report = {
+                "started_at": reset_check.timestamp(), "component_code": item_code,
+                "replacement_id": expected_enum, "before": reset_check.snapshot(before),
+                "after": None, "reply": "pending", "checks": [],
+            }
+            control = {"command": "reset_consumable", "outcome": "pending"}
+            self.control_last_result = control
+
+            def publish(status):
+                # Replace the report so existing Home Assistant states stay immutable.
+                self.reset_diagnostics = {**report, "status": status}
                 self.notify()
+
+            publish("Sending")
+            try:
+                await self._exchange(RESET_TOPIC, payload)
+            except (HomeAssistantError, TimeoutError):
+                # No matching reply is not proof the robot missed the command.
+                report["reply"] = "unconfirmed"
+            except (Exception, asyncio.CancelledError):
+                control["outcome"] = "unconfirmed"
+                report.update(reply="unconfirmed", finished_at=reset_check.timestamp())
+                publish("Interrupted")
                 raise
-            # Upstream reset reply schema is not confirmed. Cloud readback is the
-            # only success criterion; never infer success from a generic result.
-            self.control_last_result={'command':'reset_consumable','outcome':'acknowledged_not_verified'}
-            await asyncio.sleep(3)
-            # Direct post-command REST read avoids a debounced coordinator refresh returning old data.
-            try:
-                current=await self.coordinator.client.consumables(self.coordinator.device_id,self.coordinator.product_id)
-            except CloudError:
-                self.notify()
-                raise HomeAssistantError('Reset response received but cloud readback failed. Check the app before retrying.') from None
-            self.coordinator.async_set_updated_data(current)
-            after=current.get(item_code)
-            if not self.coordinator.last_update_success or not after or after.used>=before.used:
-                self.notify()
-                raise HomeAssistantError('Reset response received, but cloud counter did not decrease. Check the app before retrying.')
-            self.control_last_result={'command':'reset_consumable','outcome':'cloud_counter_decreased'}
-            self.notify()
+            else:
+                report["reply"] = "received"
+
+        # Keep the reset guard, but release the shared control lock so a stop
+        # or pause need not wait for cloud synchronization.
+        control["outcome"] = "verifying"
+        publish("Verifying")
+        try:
+            for delay in (3, 7, 20):
+                await asyncio.sleep(delay)
+                try:
+                    current = await read_counters()
+                except CloudError as err:
+                    check = {"result": "read_failed"}
+                    limited = str(err.code) == "429"
+                else:
+                    limited = False
+                    check = reset_check.assess(before, current, item_code, expected_enum)
+                    report["after"] = reset_check.snapshot(current)
+                    if not check["missing_codes"] and not check["added_codes"]:
+                        await coordinator.async_reconcile_reminders(current)
+                        coordinator.async_set_updated_data(current)
+                report["checks"] = [*report["checks"], {**check, "at": reset_check.timestamp()}]
+                publish("Verifying")
+                if limited or (len(report["checks"]) >= 2 and check["result"] == "zero"):
+                    break
+        except (Exception, asyncio.CancelledError):
+            control["outcome"] = "unconfirmed"
+            report["finished_at"] = reset_check.timestamp()
+            publish("Interrupted")
+            raise
+        result = reset_check.outcome(report["checks"])
+        report["finished_at"] = reset_check.timestamp()
+        control["outcome"] = {"Cloud reset verified": "cloud_reset_verified",
+                              "Unexpected changes": "unexpected_changes",
+                              "Unconfirmed": "unconfirmed"}[result]
+        publish(result)
+        if result != "Cloud reset verified":
+            raise HomeAssistantError(
+                f"{result}. Check Consumable reset diagnostics and the Narwal app. Do not repeat the reset."
+            )
 
     async def _wait(self, seconds):
         # Clearing before waiting is safe: all callbacks run on this loop.

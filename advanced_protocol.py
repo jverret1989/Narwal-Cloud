@@ -31,7 +31,8 @@ def first(f, n, wire=0, default=None):
 def reset_payload(code):
     if type(code) is not int or code not in RESET_ITEMS.values():
         raise ValueError('Unsupported reset item')
-    return blob(1, pb_int(2, code))
+    # ConsumableInfoPayload.replaceItems is a packed repeated enum.
+    return blob(1, blob(2, encode_varint(code)))
 
 
 # Upstream RoomInfo.type enum mapping (MIT attribution in LICENSE).

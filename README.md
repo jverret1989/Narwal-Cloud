@@ -39,7 +39,7 @@ Unlike a dashboard that only starts and stops a vacuum, Narwal – Cloud aims to
 | **Zone cleaning** | Draw, move and resize up to two separate rectangular zones on supported active maps. |
 | **Robot controls** | Pause, resume, stop, dock and locate where supported; card Stop & dock combines stop and return. |
 | **Base station** | View tank and contact status, wash/dry mop and empty dustbin where supported. |
-| **Maintenance** | Track timed consumable life, remaining/used hours and maintenance due; reset selected supported counters after replacement. |
+| **Maintenance** | Track timed consumable life, remaining/used hours and maintenance due; check experimental replacement resets against cloud usage. |
 | **Cleaning history** | Native cloud records and statistics, period charts, locally observed fallback, room pass activity and recent locally captured maps. |
 | **Advanced settings** | Model-dependent dock, robot and carpet settings. |
 | **Cleaning plans** | Up to 20 reusable shortcuts or weekly schedules per robot, managed by Home Assistant. |
@@ -98,7 +98,7 @@ The initial setup focuses on consumable monitoring. For the full dashboard, open
 | Experimental cleaning preferences | Live preference selectors where supported |
 | Cleaning history (cloud and local fallback) | History tab and relevant automation events |
 | Keep last floor map on disk | Cached maps and, with history enabled, up to three recent captured paths; stores private floor geometry locally |
-| Experimental maintenance reset buttons | Supported counter resets after physically replacing a part |
+| Experimental maintenance reset buttons | Opt-in replacement commands with cloud verification and local HA reminders |
 | Experimental robot and dock settings | Settings tab and supported configuration entities |
 | Local cleaning shortcuts and schedules | Plans tab; requires live MQTT, vacuum and map controls |
 
@@ -156,6 +156,10 @@ Monitor station activity, charging contact and clean/dirty water tanks. Supporte
 <table><tr><td width="48%"><img src="docs/images/parts.png" width="320" alt="Remaining life bars for consumable parts"></td><td valign="top">
 See the remaining percentage and hours of cloud-reported timed consumables, such as filters, brushes, mop components and station bags. Actual parts vary by robot.<br><br>Supported reset buttons appear only when the option is enabled and the component has a recognized reset mapping. <b>Replace the physical part first</b>, then reset its counter and verify the new value in the official app. A missing reset button is intentional for unsupported parts.<br><br>Use maintenance entities in HA to create low-life notifications.
 </td></tr></table>
+
+#### Experimental replacement resets
+
+The Dust Bin Filter, Side Brush, Main/Roller Brush and Station Bag buttons send one replacement command. **Consumable reset diagnostics** shows the cloud readings before and after the attempt. Check the Narwal app to confirm the result on your robot. If the result is unconfirmed or another counter changed, do not repeat the command. See [how verification works](docs/features.md#consumable-reset-diagnostics).
 
 #### Flow 2 station filter
 
