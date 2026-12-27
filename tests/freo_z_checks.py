@@ -37,10 +37,10 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         flow.async_show_form = lambda **kw: kw["errors"] or kw["data_schema"]
         flow.add_suggested_values_to_schema = lambda schema, values: schema
         flow.async_create_entry = lambda **kw: kw["data"]
-        for product in (FLOW2_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID):
+        for product in (FLOW2_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID):
             flow.config_entry = NS(data={"product_id": product}, options={})
             fields = await flow.async_step_init()
-            supported = product == FREO_Z_ULTRA_PRODUCT_ID
+            supported = product in (FREO_Z_ULTRA_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID)
             self.assertEqual(OPTION_Z_ULTRA_TRIAL in fields, supported)
             params = {key: True for key in fields}
             params.update({OPTION_ROOM_OVERRIDES: "{}", OPTION_REFRESH_MINUTES: 60})
@@ -91,7 +91,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("flow_2_app_label", attrs)
 
     async def test_opt_in_and_product_guards(self):
-        for product in (FLOW2_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, "hea7oeshLX", "unknown"):
+        for product in (FLOW2_PRODUCT_ID, "hea7oeshLX", "ehf6cRNRGT", "unknown"):
             self.robot(product)
             with self.assertRaises(HAError):
                 await self.trial()
@@ -143,7 +143,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HAError):
                 await self.configured_trial(**change)
             self.assertFalse(self.writes())
-        for product, enabled in ((FREO_X_ULTRA_PRODUCT_ID, True), (FLOW2_PRODUCT_ID, True),
+        for product, enabled in ((FREO_X_ULTRA_PRODUCT_ID, False), (FLOW2_PRODUCT_ID, True),
                                  (FREO_Z_ULTRA_PRODUCT_ID, False)):
             self.robot(product, enabled)
             with self.assertRaises(HAError):
@@ -163,11 +163,23 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HAError):
                 await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, {**params, **change})
             self.assertFalse(self.writes())
-        for product, enabled in ((FREO_Z_ULTRA_PRODUCT_ID, False), (FREO_X_ULTRA_PRODUCT_ID, True)):
+        for product, enabled in ((FREO_Z_ULTRA_PRODUCT_ID, False), (FREO_X_ULTRA_PRODUCT_ID, False),
+                                 (FLOW2_PRODUCT_ID, True)):
             self.robot(product, enabled)
             with self.assertRaises(HAError):
                 await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, params)
             self.live._exchange.assert_not_awaited()
+
+    async def test_x_ultra_uses_same_trial_payload(self):
+        for mode in ("Vacuum", "Vacuum and mop"):
+            params = {"map_id": 7, "room_id": 8, "mode": mode, "experimental_confirmed": True}
+            self.robot()
+            await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, params)
+            expected = self.writes()
+            self.assertTrue(expected)
+            self.robot(FREO_X_ULTRA_PRODUCT_ID)
+            await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, params)
+            self.assertEqual(self.writes(), expected)
 
     async def test_card_status_and_drying(self):
         self.robot()
