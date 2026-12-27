@@ -56,8 +56,9 @@ In the card, open Settings → About Narwal – Cloud to see the product ID, act
 | --- | --- |
 | Narwal Flow 2 | Development model; partial real-device validation, ongoing testing |
 | Narwal Flow | Not verified; testers welcome |
-| Freo Z / Z Ultra / Z10 series | Not verified; testers welcome |
-| Freo X / X Ultra / X Plus series | Not verified; testers welcome |
+| Freo Z Ultra | [Community report #4](https://github.com/jverret1989/Narwal-Cloud/issues/4) confirms maps, history, settings, mop washing and drying, pause, resume, stop, locate and return. Dust collection returned result 27. New cleaning starts and plans remain unavailable. |
+| Freo X Ultra (`EHf6cRNRGT`) | [Community report #3](https://github.com/jverret1989/Narwal-Cloud/issues/3) confirms US login, consumables, telemetry, errors, maps, history and settings reads. Writes remain unverified. |
+| Freo Z, Z10 series, Freo X and X Plus | Not verified. Testers welcome. |
 | Other Narwal models | Unknown; testers welcome |
 
 A successful login does **not** guarantee that maps, station controls or advanced commands work on a particular robot. Capabilities are discovered from the cloud and reported telemetry; missing fields are not interpreted as supported features. REST account setup lists several regions; live MQTT broker mappings are currently known for `us`, `eu`, `il`, and `cn`. Other regions may have limited or unavailable live functionality.
@@ -74,6 +75,8 @@ Requirements: a running Home Assistant installation, HACS, internet access, and 
 4. Open **Settings → Devices & services → Add integration** and search for **Narwal - Cloud**.
 5. Enter your Narwal account email and password, select the account region, and start with the `idass` login endpoint. If login fails after verifying credentials and region, try `app`.
 6. Select your robot if prompted.
+
+**Usually sign in with an email code?** This integration requires a reusable password. In the Narwal app, tap your account ID and look for a password option, or use **Forgot password** if available. Complete email verification in the app. See [account setup reports](https://github.com/jverret1989/Narwal-Cloud/issues/1).
 
 ### 2. Enable the capabilities you want
 

@@ -1,3 +1,9 @@
+## v0.28.10 — Account setup and Freo compatibility guidance (card v0.23.6)
+
+- Explain how email-code users can set an account password where supported. The card editor now identifies both settings required for vacuum discovery.
+- Recognize the community-tested Freo X Ultra product ID and document Freo X Ultra and Z Ultra reports. The card explains when Start can only resume a paused job. This update enables no new robot commands.
+- When dust collection returns result 27, explain that the dock reports a missing station bag and suggest checking its fit.
+
 ## v0.28.9 — Post-clean consumable refresh and Sensors reminders (card v0.23.5)
 
 - With live MQTT and cleaning history enabled, request fresh cloud counters two minutes after an observed cleaning session ends. These extra reads are limited to once every 15 minutes and respect cloud error backoff.

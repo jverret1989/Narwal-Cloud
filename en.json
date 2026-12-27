@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to Narwal - Cloud",
-        "description": "Connect using your Narwal account. Credentials are stored in Home Assistant. Optional vacuum controls can be enabled after setup.",
+        "description": "Use your Narwal email and account password. If you sign in by email code, tap your account ID in the Narwal app or use Forgot password to set a password if available. One-time codes cannot be used here. Credentials are stored in Home Assistant. Optional vacuum controls can be enabled after setup.",
         "data": {
           "email": "Narwal account email",
           "password": "Narwal account password",
@@ -20,7 +20,7 @@
     },
     "error": {
       "cannot_connect": "Could not connect to Narwal cloud.",
-      "login_failed": "Login failed. Check credentials, region and login endpoint.",
+      "login_failed": "Login failed. Check the account password, region and login endpoint. Email verification codes are unsupported.",
       "no_devices": "No robots were returned for this account.",
       "no_counters": "Could not retrieve valid timed consumable counters."
     },
@@ -32,7 +32,7 @@
     "step": {
       "init": {
         "title": "Narwal - Cloud options",
-        "description": "Configure maintenance polling, optional MQTT controls, map access and local history. New start/reset actions require fresh idle status. Reset only after replacing the corresponding part. Local history starts at installation and is not app history.",
+        "description": "For the dashboard card, enable both live MQTT status and experimental vacuum controls. To see the map, also enable map and room cleaning. New start/reset actions require fresh idle status. Reset only after replacing the corresponding part. Local history starts at installation and is not app history.",
         "data": {
           "refresh_minutes": "Refresh interval",
           "live_status": "Enable live MQTT status",

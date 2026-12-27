@@ -7,6 +7,7 @@ verified mappings before configured cleaning starts are enabled.
 from copy import deepcopy
 
 FLOW2_PRODUCT_ID = 'iSuVlI1If2'
+FREO_X_ULTRA_PRODUCT_ID = 'EHf6cRNRGT'
 
 PROFILES = {
     FLOW2_PRODUCT_ID: {
@@ -30,6 +31,9 @@ UNKNOWN = {'name': 'Unrecognized model', 'status': 'unverified',
 
 def cleaning_profile(product_id, flags=None):
     result = deepcopy(PROFILES.get(str(product_id), UNKNOWN))
+    # Issue #3 confirms telemetry, maps and settings reads only.
+    if product_id == FREO_X_ULTRA_PRODUCT_ID:
+        result.update(name='Freo X Ultra', status='community-tested reads')
     if (flags or {}).get('multi_zone_clean') is False:
         result['zone'] = False
     return result

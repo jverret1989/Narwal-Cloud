@@ -934,6 +934,12 @@ class LiveStatus:
                 raise
             self.control_last_result = {'command': command, **reply, **({'requested_value': value} if value is not None else {})}
             if reply.get('result_code') != 1:
+                # Narwal ServiceResult.STATION_BAG_UNINSTALL (issue #4).
+                if command == 'empty_dustbin' and reply.get('result_code') == 27:
+                    raise HomeAssistantError(
+                        "Narwal rejected dust collection (result 27). The dock reports that the "
+                        "station dust bag is missing. Check that the bag is installed and seated correctly."
+                    )
                 raise HomeAssistantError(f"Narwal rejected {command} (result {reply.get('result_code')}).")
             if command in ('stop', 'dock') and task_code(base,1) in CLEANING:
                 self.automation_events.interrupt(command)
