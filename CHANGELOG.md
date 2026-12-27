@@ -1,3 +1,9 @@
+## v0.28.9 — Post-clean consumable refresh and Sensors reminders (card v0.23.5)
+
+- With live MQTT and cleaning history enabled, request fresh cloud counters two minutes after an observed cleaning session ends. These extra reads are limited to once every 15 minutes and respect cloud error backoff.
+- Compare the raw Sensors usage and percentage with the app. If the app still shows 100%, **Reset in HA** can optionally start a local reminder. It leaves the cloud counter unchanged. A reported usage decrease clears the adjustment. Use **Use Narwal cloud Sensors counter** to undo it manually.
+- To test synchronization, leave the reminder unchanged through the next cleaning run. See [Sensors troubleshooting](docs/features.md#when-the-sensors-reminder-differs-from-the-app).
+
 ## v0.28.8 — Reset observation and component images (card v0.23.4)
 
 - Use **Observe next reset for 5 minutes** to listen for a reset on this robot. **Reset observation** reports the subscription result and any decoded maintenance or replacement IDs. The observer sends no reset commands. Broker support varies.

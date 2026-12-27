@@ -40,6 +40,8 @@ class MaintenanceEntity(CoordinatorEntity):
         item = self.item
         if item is None:
             return None
+        raw = self.coordinator.data[self.code]
+        adjusted = item.used != raw.used
         return {
             "component_code": item.code,
             "cloud_type": item.cloud_type,
@@ -51,7 +53,12 @@ class MaintenanceEntity(CoordinatorEntity):
             "remaining_hours": item.remaining_hours,
             "remaining_percent": item.remaining_percent,
             "reset_supported": item.reset_supported,
-            "source": "Home Assistant reminder" if item.local_filter_reset and self.code in self.coordinator.filter_offsets else "Narwal cloud",
+            "source": "Home Assistant reminder" if adjusted else "Narwal cloud",
+            "cloud_used_seconds": raw.used,
+            "cloud_total_seconds": raw.total,
+            "cloud_remaining_percent": raw.remaining_percent,
+            "sensor_reminder": item.sensor_reminder,
+            "local_adjustment": adjusted,
             "local_filter_reset": item.local_filter_reset,
             "refresh_interval_minutes": self.coordinator.refresh_minutes,
             "last_success_at": self.coordinator.last_success_at.isoformat() if self.coordinator.last_success_at else None,

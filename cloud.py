@@ -147,6 +147,15 @@ class Consumable:
         return self.reset_supported and self.name.strip().casefold() == "base station replaceable cleaning filter"
 
     @property
+    def sensor_reminder(self) -> bool:
+        return (self.reset_supported and self.cloud_item_type == 1
+                and self.name.strip().casefold() == "sensors")
+
+    @property
+    def local_reminder(self) -> bool:
+        return self.local_filter_reset or self.sensor_reminder
+
+    @property
     def remaining_hours(self) -> float:
         return round(max(self.total - self.used, 0) / 3600, 2)
 
@@ -219,6 +228,8 @@ class CloudClient:
 
     async def _request(self, host: str, path: str, stage: str, *, payload: dict | None = None, authenticated: bool = False, query: dict | None = None) -> Any:
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        if path == CONSUMABLES_PATH:
+            headers["Cache-Control"] = "no-cache"
         if authenticated and self.token:
             headers["Auth-Token"] = self.token
         try:

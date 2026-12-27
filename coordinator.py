@@ -50,20 +50,36 @@ class MaintenanceCoordinator(DataUpdateCoordinator):
 
     def maintenance_item(self, code):
         item = (self.data or {}).get(code)
-        if not item or not item.local_filter_reset:
+        if not item or not item.local_reminder:
             return item
         baseline = self.filter_offsets.get(code, 0)
         return replace(item, used=item.used - baseline) if 0 < baseline <= item.used else item
 
-    async def async_reset_filter(self, code):
+    async def async_reset_reminder(self, code):
         """Restart only the HA reminder. Never send an unverified MQTT target."""
         async with self.live.control_lock:
+            previous = (self.data or {}).get(code)
+            last_success = self.last_success_at
             await self.async_refresh()
             item = self.maintenance_item(code)
-            if not (self.live.resets_enabled and self.last_update_success and item
-                    and item.local_filter_reset and item.used > 0):
-                raise HomeAssistantError("No fresh station filter usage to reset.")
+            if not (self.live.resets_enabled and self.last_update_success and item and previous
+                    and self.last_success_at != last_success and item.local_reminder and item.used > 0):
+                raise HomeAssistantError("No fresh maintenance usage to adjust.")
+            if item.sensor_reminder and (previous.used != self.data[code].used or previous.total != item.total):
+                raise HomeAssistantError("Narwal updated Sensors. Check the new reading before adjusting it.")
             offsets = {**self.filter_offsets, code: self.data[code].used}
+            await self.filter_store.async_save(offsets)
+            self.filter_offsets = offsets
+            self.async_update_listeners()
+
+    async def async_use_cloud_sensors(self, code):
+        """Undo a local Sensors adjustment without changing any Narwal counters."""
+        async with self.live.control_lock:
+            item = (self.data or {}).get(code)
+            if not (item and item.sensor_reminder and code in self.filter_offsets):
+                return
+            offsets = dict(self.filter_offsets)
+            del offsets[code]
             await self.filter_store.async_save(offsets)
             self.filter_offsets = offsets
             self.async_update_listeners()
@@ -83,8 +99,17 @@ class MaintenanceCoordinator(DataUpdateCoordinator):
         self.update_interval = timedelta(minutes=self.refresh_minutes)
         self.last_success_at = dt_util.utcnow()
         # An app reset starts a new cloud cycle. Discard the old local baseline.
-        offsets = {code: value for code, value in self.filter_offsets.items()
-                   if code not in data or data[code].used >= value}
+        offsets = {}
+        for code, baseline in self.filter_offsets.items():
+            current = data.get(code)
+            previous = (self.data or {}).get(code)
+            if current is None:
+                offsets[code] = baseline
+            elif current.used >= baseline and not (
+                current.sensor_reminder and previous and
+                (current.used < previous.used or current.total != previous.total)
+            ):
+                offsets[code] = baseline
         if offsets != self.filter_offsets:
             await self.filter_store.async_save(offsets)
             self.filter_offsets = offsets

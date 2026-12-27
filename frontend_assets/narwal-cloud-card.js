@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.23.4 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.5 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -75,7 +75,8 @@ class NarwalCloudCard extends HTMLElement {
   _ref(key){return this._config?.[key]||(NARWAL_BUTTON_FIELDS.includes(key)?this._buttonMap()[key]:undefined);}
   _resetRef(part){
     const discovered=this._buttonMap().resets?.[part.entity];
-    if(this._hass?.states?.[part.entity]?.attributes?.local_filter_reset)return discovered;
+    const attrs=this._hass?.states?.[part.entity]?.attributes;
+    if(attrs?.local_filter_reset||attrs?.sensor_reminder)return discovered;
     return part.reset_entity||discovered;
   }
   _state(key){return this._hass?.states?.[this._ref(key)];}
@@ -373,13 +374,16 @@ class NarwalCloudCard extends HTMLElement {
         fill.style.width=pct+'%';
         bar.append(fill);
         body.append(bar);
+        if(attrs.local_adjustment && Number.isFinite(attrs.cloud_remaining_percent))
+          body.append(this._el('small','','Local reminder · Narwal cloud '+attrs.cloud_remaining_percent+'%'));
       }
       row.append(body);
       const reset=this._resetRef(x);
       if(reset){
         const local=attrs.local_filter_reset;
-        const prompt=local?'After cleaning the station filter, restart its reminder in Home Assistant only? The Narwal app counter will stay unchanged.':'Reset only after replacing the part. Continue?';
-        row.append(this._button(local?'Reset in HA':'Reset','link',()=>this._call('button','press',reset,{},prompt),!this._buttonAvailable(this._hass.states[reset])));
+        const prompt=attrs.sensor_reminder?'Does the Narwal app show Sensors at 100%? Set only the Home Assistant reminder to 100% and track future usage from here.':
+          local?'After cleaning the station filter, restart its reminder in Home Assistant only? The Narwal app counter will stay unchanged.':'Reset only after replacing the part. Continue?';
+        row.append(this._button(local||attrs.sensor_reminder?'Reset in HA':'Reset','link',()=>this._call('button','press',reset,{},prompt),!this._buttonAvailable(this._hass.states[reset])));
       }
       panel.append(row);
     }
@@ -438,7 +442,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.4'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.5'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));

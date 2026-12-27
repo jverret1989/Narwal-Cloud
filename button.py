@@ -116,9 +116,11 @@ async def async_setup_entry(hass, entry, async_add_entities):
             data=list((coordinator.data or {}).values())
             new=[]
             for item in data:
-                if item.local_filter_reset and item.code not in known:
+                if item.local_reminder and item.code not in known:
                     known.add(item.code)
-                    new.append(FilterReminderButton(coordinator, item))
+                    new.append(LocalReminderButton(coordinator, item))
+                    if item.sensor_reminder:
+                        new.append(LocalReminderButton(coordinator, item, restore=True))
                     continue
                 enum=reset_item(item)
                 if enum is not None and item.code not in known and sum(reset_item(x)==enum for x in data)==1:
@@ -198,21 +200,34 @@ class MapRefreshButton(StationButton):
     async def async_press(self):
         await self.live.async_fetch_map()
 
-class FilterReminderButton(StationButton):
-    def __init__(self, coordinator, item):
-        super().__init__(coordinator, 'filter_reminder:'+item.code,
-                         'Reset '+item.name+' reminder in Home Assistant', 'mdi:restore')
+class LocalReminderButton(StationButton):
+    def __init__(self, coordinator, item, restore=False):
+        self.restore = restore
+        self.sensors = item.sensor_reminder
+        action = 'filter_reminder'
+        label = 'Reset '+item.name+' reminder in Home Assistant'
+        if self.sensors:
+            action = 'sensors_cloud' if restore else 'sensors_reminder'
+            label = 'Use Narwal cloud Sensors counter' if restore else 'Set local Sensors reminder to 100%'
+        super().__init__(coordinator, action+':'+item.code, label, 'mdi:restore')
         self.coordinator = coordinator
         self.item_code = item.code
 
     @property
     def available(self):
         item = self.coordinator.maintenance_item(self.item_code)
-        return bool(self.live.resets_enabled and self.coordinator.last_update_success
-                    and item and item.local_filter_reset and item.used > 0)
+        if not (self.live.resets_enabled and self.coordinator.last_update_success
+                and item and item.local_reminder and item.sensor_reminder == self.sensors):
+            return False
+        if self.restore:
+            return self.item_code in self.coordinator.filter_offsets
+        return item.used > 0
 
     async def async_press(self):
-        await self.coordinator.async_reset_filter(self.item_code)
+        if self.restore:
+            await self.coordinator.async_use_cloud_sensors(self.item_code)
+        else:
+            await self.coordinator.async_reset_reminder(self.item_code)
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()

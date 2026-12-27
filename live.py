@@ -180,6 +180,8 @@ class LiveStatus:
         self.saved_maps_last_attempt = 0.0
         self.saved_maps_active_id = None
         self.history = HistoryTracker()
+        self._consumables_task = None
+        self._last_post_clean_read = float("-inf")
         self._history_map_pending = None
         from .native_history import NativeHistory
         self.native_history = NativeHistory(self) if self.history_enabled else None
@@ -312,6 +314,20 @@ class LiveStatus:
             prune_maps(self.history.records, self.map_cache)
             self.history_store.async_delay_save(lambda: {'records':self.history.records}, 2)
             if self.native_history:self.native_history.request_after_clean()
+            if self._consumables_task is None or self._consumables_task.done():
+                self._consumables_task = self.entry.async_create_background_task(
+                    self.hass, self._refresh_after_clean(), "Narwal post-clean consumables")
+
+    async def _refresh_after_clean(self):
+        """Allow cloud accounting to settle and respect existing failure backoff."""
+        await asyncio.sleep(120)
+        if self.stop_event.is_set() or not self.coordinator.last_update_success:
+            return
+        now = time.monotonic()
+        if now - self._last_post_clean_read < 900:
+            return
+        self._last_post_clean_read = now
+        await self.coordinator.async_request_refresh()
 
     def supports_command(self, command):
         return (command not in PREFERENCE_COMMANDS or self.profile.cleaning(self.capability_flags)['configured_cleaning']) and command_supported(command, self.capability_flags)
@@ -452,6 +468,10 @@ class LiveStatus:
             self.map_task = self.entry.async_create_background_task(self.hass, self._auto_map(), 'narwal map refresh')
 
     async def stop(self):
+        if self._consumables_task:
+            self._consumables_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._consumables_task
         if self.native_history:await self.native_history.stop()
         if self.plans:
             await self.plans.stop()
