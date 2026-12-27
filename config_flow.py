@@ -7,7 +7,7 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .advanced_protocol import parse_room_overrides
-from .cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID
+from .cleaning_profile import ROOM_TRIAL_PRODUCT_IDS
 from .cloud import CloudClient, CloudError
 from .const import (
     DEFAULT_REFRESH_MINUTES,
@@ -110,7 +110,7 @@ class NarwalMaintenanceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
-        is_z_ultra = self.config_entry.data.get("product_id") == FREO_Z_ULTRA_PRODUCT_ID
+        is_z_ultra = self.config_entry.data.get("product_id") in ROOM_TRIAL_PRODUCT_IDS
         errors = {}
         if user_input is not None:
             if (is_z_ultra and user_input.get(OPTION_Z_ULTRA_TRIAL) is True

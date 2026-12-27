@@ -25,7 +25,7 @@ from . import reset_verification as reset_check
 from .filter_probe import INFO_TOPIC, compare, decode_attention, reply_shape, snapshot
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
-from .cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID, z_ultra_settings_allowed, validate_cleaning
+from .cleaning_profile import ROOM_TRIAL_PRODUCT_IDS, z_ultra_settings_allowed, validate_cleaning
 from .advanced_protocol import WASH_RIBS
 from .polling import polling_policy, poll_due
 from .reliability import reconnect_delay, recover_silent_connection
@@ -194,7 +194,7 @@ class LiveStatus:
         self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
         self.profile = ModelProfile(coordinator.product_id)
         self.z_ultra_trial_enabled = (
-            coordinator.product_id == FREO_Z_ULTRA_PRODUCT_ID
+            coordinator.product_id in ROOM_TRIAL_PRODUCT_IDS
             and self.maps_enabled and self.controls_enabled
             and entry.options.get(OPTION_Z_ULTRA_TRIAL) is True
         )
@@ -1244,7 +1244,7 @@ class LiveStatus:
             raise ServiceValidationError('Enable map and vacuum controls first.')
         if z_ultra_trial:
             # Never let the trial unlock general starts, plans or preference writes.
-            if (not self.z_ultra_trial_enabled or self.profile.product_id != FREO_Z_ULTRA_PRODUCT_ID
+            if (not self.z_ultra_trial_enabled or self.profile.product_id not in ROOM_TRIAL_PRODUCT_IDS
                     or type(expected_map_id) is not int or expected_map_id <= 0
                     or not isinstance(rooms, list) or not rooms
                     or any(type(rid) is not int or rid <= 0 for rid in rooms)
