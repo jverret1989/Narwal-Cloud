@@ -17,7 +17,7 @@ SPECS = (
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     if coordinator.live:
-        async_add_entities([FilterCaptureButton(coordinator, phase) for phase in ("before", "after", "cloud")])
+        async_add_entities([FilterCaptureButton(coordinator, phase) for phase in ("before", "after", "cloud", "check")])
         async_add_entities([ObserveResetButton(coordinator)])
     if coordinator.live and coordinator.live.plans:
         plans = coordinator.live.plans
@@ -111,6 +111,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
         async_add_entities([MapRefreshButton(coordinator)])
     if coordinator.live and coordinator.live.resets_enabled:
         from .advanced_protocol import reset_item
+        from .cleaning_profile import FLOW2_PRODUCT_ID
+        if coordinator.product_id == FLOW2_PRODUCT_ID:
+            async_add_entities([WashRibsTrialButton(coordinator)])
         known=set()
         def discover():
             data=list((coordinator.data or {}).values())
@@ -173,14 +176,17 @@ class FilterCaptureButton(StationButton):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator, phase):
-        name = 'Refresh cloud consumables' if phase == 'cloud' else 'Capture filter ' + phase + ' app reset'
+        name = {
+            "cloud": "Refresh cloud consumables",
+            "check": "Check maintenance reminders",
+        }.get(phase, f"Capture filter {phase} app reset")
         super().__init__(coordinator, 'filter_probe_' + phase, name, 'mdi:clipboard-search-outline')
         self.phase = phase
 
     @property
     def available(self):
         report = self.live.coordinator.filter_probe
-        if self.phase == "cloud":
+        if self.phase in ("cloud", "check"):
             return True
         if self.phase == "after":
             return "before" in report
@@ -232,6 +238,24 @@ class LocalReminderButton(StationButton):
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         self.async_on_remove(self.coordinator.async_add_listener(self.async_write_ha_state))
+
+
+class WashRibsTrialButton(StationButton):
+    """Keep the unverified write out of the normal maintenance card."""
+
+    _attr_entity_registry_enabled_default = False
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator):
+        super().__init__(coordinator, "wash_ribs_trial",
+                         "Experimental reset wash ribs (maintenance ID 4)", "mdi:alert-outline")
+
+    @property
+    def available(self):
+        return self.live.ready and "wash_ribs_trial" not in self.live.coordinator.filter_probe
+
+    async def async_press(self):
+        await self.live.async_wash_ribs_trial()
 
 
 class ResetButton(StationButton):

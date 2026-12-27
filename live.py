@@ -24,7 +24,8 @@ from .history_tracker import HistoryTracker
 from .filter_probe import INFO_TOPIC, compare, decode_attention, reply_shape, snapshot
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
-from .cleaning_profile import validate_cleaning
+from .cleaning_profile import FLOW2_PRODUCT_ID, validate_cleaning
+from .advanced_protocol import WASH_RIBS, wash_ribs_payload
 from .polling import polling_policy, poll_due
 from .reliability import reconnect_delay, recover_silent_connection
 from .map_renderer import render, normalized, ACTIVE_TASKS
@@ -1346,7 +1347,7 @@ class LiveStatus:
             coordinator = self.coordinator
             previous = coordinator.filter_probe
             before = previous.get("before")
-            if phase not in ("before", "after", "cloud") or (phase == "after" and not before):
+            if phase not in ("before", "after", "cloud", "check") or (phase == "after" and not before):
                 raise HomeAssistantError("Capture the filter before the app reset first.")
             if phase == "before" and before and not previous.get("changes", {}).get("filter_decreased"):
                 raise HomeAssistantError("A baseline is already saved. Use Capture after instead.")
@@ -1398,6 +1399,8 @@ class LiveStatus:
                         attention = decode_attention(raw)
                         attempt["mqtt"] = "Decoded"
                         attempt["attention"] = attention
+                        # Maintenance 4 (wash ribs) and replacement 4 are different.
+                        attempt["wash_ribs_pending"] = WASH_RIBS in attention["maintain"]
                     except ValueError:
                         attempt["mqtt"] = "Unrecognized maintenance reply"
                     except HomeAssistantError as err:
@@ -1416,9 +1419,23 @@ class LiveStatus:
                 status = "Cannot identify station filter"
             elif attention is None:
                 status = "Cloud updated, MQTT failed"
+            elif phase == "check":
+                status = "Reminders checked"
+                trial_before = previous.get("wash_ribs_trial", {}).get("before")
+                if trial_before and trial_before["filter_code"] == current["filter_code"]:
+                    attempt["since_wash_ribs_trial"] = compare(trial_before, {**current, **attention})
+                baseline = previous.get("after")
+                if (baseline and previous.get("changes", {}).get("filter_decreased")
+                        and baseline["filter_code"] == current["filter_code"]):
+                    attempt["since_filter_reset"] = compare(baseline, {**current, **attention})
+                    attempt["filter_usage_change_seconds"] = (
+                        current["filter_used_seconds"] - baseline["filter_used_seconds"]
+                    )
             elif phase == "before":
                 if current["filter_used_seconds"] and any(attention.values()):
                     report = {"before": {**current, **attention}}
+                    if "wash_ribs_trial" in previous:
+                        report["wash_ribs_trial"] = previous["wash_ribs_trial"]
                     status = "Before captured"
                 else:
                     status = "No usage or pending IDs"
@@ -1443,6 +1460,73 @@ class LiveStatus:
             log = _LOGGER.info if status in ("Cloud refreshed", "Before captured", "Filter usage decreased",
                                               "Waiting for cloud reset") else _LOGGER.warning
             log("Station filter %s: %s (cloud=%s, MQTT=%s)", phase, status, attempt["cloud"], attempt["mqtt"])
+
+    @single_flight(action_key)
+    async def async_wash_ribs_trial(self):
+        """One manual maintenance write. Preserve both the original app reset and trial."""
+        c = self.coordinator
+        if not self.resets_enabled or c.product_id != FLOW2_PRODUCT_ID:
+            raise ServiceValidationError("Requires Flow 2 with maintenance resets enabled.")
+        if self.filter_capture_lock.locked() or self.control_lock.locked():
+            raise ServiceValidationError("Robot communication busy. No reset sent.")
+
+        async def read_cloud():
+            last = c.last_success_at
+            await c.async_refresh()
+            if not c.last_update_success or c.last_success_at == last:
+                raise HomeAssistantError("No fresh cloud counters.")
+            return snapshot(c.data, {}, c.last_success_at.isoformat())
+
+        async with self.filter_capture_lock, self.control_lock:
+            if "wash_ribs_trial" in c.filter_probe:
+                raise ServiceValidationError("Trial already recorded. Use Check maintenance reminders.")
+            if RESET_TOPIC + "/response" not in self.control_subscriptions:
+                raise ServiceValidationError("Reset subscription unavailable. No reset sent.")
+            await self._fresh_idle()
+            try:
+                before = await read_cloud()
+                before.update(decode_attention(await self._exchange(INFO_TOPIC)))
+            except (ValueError, HomeAssistantError) as err:
+                raise HomeAssistantError("Cannot verify filter and reminders. No reset sent.") from err
+            if not before["filter_used_seconds"] or WASH_RIBS not in before["maintain"]:
+                raise ServiceValidationError("Requires filter usage and pending wash ribs. No reset sent.")
+            await self._fresh_idle()
+            trial = {"before": before, "reply": "unknown"}
+
+            async def save(status):
+                report = {**c.filter_probe, "wash_ribs_trial": dict(trial), "status": status}
+                await c.probe_store.async_save(report)
+                c.filter_probe = report
+                self.notify()
+
+            # Persist the guard first, including across a timeout or HA restart.
+            await save("Wash ribs trial unconfirmed")
+            try:
+                await self._exchange(RESET_TOPIC, wash_ribs_payload())
+                trial["reply"] = "received"
+            except HomeAssistantError:
+                trial["reply"] = "unconfirmed"
+            await asyncio.sleep(3)
+            try:
+                trial["attention_after"] = decode_attention(await self._exchange(INFO_TOPIC))
+            except (ValueError, HomeAssistantError):
+                trial["attention_after"] = None
+            try:
+                after = await read_cloud()
+                trial["cloud_after"] = after
+            except (ValueError, HomeAssistantError):
+                after = None
+            verified = False
+            if after and after["filter_code"] == before["filter_code"]:
+                changes = compare(before, {**after, **(trial["attention_after"] or {})})
+                trial["changes"] = changes
+                verified = (after["filter_used_seconds"] == 0
+                            and after["filter_total_seconds"] == before["filter_total_seconds"]
+                            and changes["decreased_counters"] == [before["filter_code"]]
+                            and before["usage_seconds"].keys() <= after["usage_seconds"].keys())
+            await save("Cloud filter reset observed" if verified else "Wash ribs trial unverified")
+            if not verified:
+                raise HomeAssistantError("Filter reset unverified. Check maintenance reminders and the Narwal app.")
 
     @single_flight(action_key)
     async def async_reset(self, item_code, expected_enum):

@@ -1,3 +1,14 @@
+## v0.28.11 — Flow 2 Wash Ribs reset experiment (card v0.23.6)
+
+**The link between maintenance ID 4 and the Base Station Replaceable Cleaning Filter is unverified.** This one-time test may clear a different reminder. The experimental button is disabled by default.
+
+1. Update through HACS and restart Home Assistant. After servicing the filter, wait for the robot to be idle and docked.
+2. Press **Check maintenance reminders**. In **Station filter diagnostics**, confirm that `last_attempt.wash_ribs_pending` is true and `last_attempt.cloud_snapshot.filter_used_seconds` is greater than zero.
+3. With maintenance resets enabled, enable the **Experimental reset wash ribs (maintenance ID 4)** entity on the Flow 2 device and press it once. Leave the local HA reminder unchanged.
+4. Inspect `wash_ribs_trial` and reopen Parts and Consumables in the Narwal app. Check whether the filter returned to full life and other counters stayed unchanged. For delayed updates, press **Check maintenance reminders** again.
+
+The read-only check preserves earlier app-reset captures. Cloud diagnostics now identify additional untimed parts. Existing replacement reset buttons are unchanged.
+
 ## v0.28.10 — Account setup and Freo compatibility guidance (card v0.23.6)
 
 - Explain how email-code users can set an account password where supported. The card editor now identifies both settings required for vacuum discovery.

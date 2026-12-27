@@ -151,6 +151,15 @@ Monitor station activity, charging contact and clean/dirty water tanks. Supporte
 See the remaining percentage and hours of cloud-reported timed consumables, such as filters, brushes, mop components and station bags. Actual parts vary by robot.<br><br>Supported reset buttons appear only when the option is enabled and the component has a recognized reset mapping. <b>Replace the physical part first</b>, then reset its counter and verify the new value in the official app. A missing reset button is intentional for unsupported parts.<br><br>Use maintenance entities in HA to create low-life notifications.
 </td></tr></table>
 
+#### Flow 2 wash-ribs experiment
+
+The mapping between maintenance ID 4 and the Base Station Replaceable Cleaning Filter is unconfirmed. This command could clear a separate reminder. **Check maintenance reminders** reads the cloud counters and robot reminders without changing either.
+
+1. After servicing the filter, wait for the robot to finish cleaning and dock. Press **Check maintenance reminders**. In **Station filter diagnostics**, look for `last_attempt.wash_ribs_pending` set to true and positive `last_attempt.cloud_snapshot.filter_used_seconds`.
+2. To run the experiment, enable maintenance resets and then enable the disabled **Experimental reset wash ribs (maintenance ID 4)** entity on the Flow 2 device. Press it once. The integration records one attempt per stored diagnostic history, including when the response times out.
+3. Check `wash_ribs_trial` in **Station filter diagnostics**. Compare the cloud usage and pending IDs with the saved readings. If updates are delayed, press **Check maintenance reminders** again and inspect `last_attempt.since_wash_ribs_trial`.
+4. Reopen Parts and Consumables in the Narwal app. Confirm the filter shows full life and other counters are unchanged. Leave the local Home Assistant reminder untouched during the experiment.
+
 ### History — statistics and recent activity
 
 <table><tr><td width="48%"><img src="docs/images/history.png" width="320" alt="Cleaning history totals, period chart and expandable details"></td><td valign="top">

@@ -12,6 +12,7 @@ MAP_TOPIC = 'map/get_map'
 START_TOPIC = 'clean/start_clean'
 CURRENT_TASK_TOPIC = 'clean/current_clean_task/get'
 RESET_TOPIC = 'consumable/reset_consumable_info'
+WASH_RIBS = 4
 MODES = {'Vacuum': (2, 1), 'Mop': (3, 2), 'Vacuum and mop': (4, 4), 'Vacuum then mop': (5, 3)}
 # Exact, deliberately narrow English aliases; no fuzzy name matching or guessed codes.
 RESET_ITEMS = {'station bag':20, 'station dust bag':20, 'dust bin filter':1, 'dustbin filter':1,
@@ -31,6 +32,14 @@ def reset_payload(code):
     if type(code) is not int or code not in RESET_ITEMS.values():
         raise ValueError('Unsupported reset item')
     return blob(1, pb_int(2, code))
+
+
+def wash_ribs_payload():
+    """ResetConsumableInfo_Request.consumableInfo.maintainItems only.
+
+    Field 2 with this same ID would target the clear water filter.
+    """
+    return blob(1, pb_int(1, WASH_RIBS))
 
 # Upstream RoomInfo.type enum mapping (MIT attribution in LICENSE).
 ROOM_TYPES = {1:'Master bedroom',2:'Bedroom',3:'Living Room',4:'Kitchen',5:'Bathroom',6:'Toilet',7:'Dining room',8:'Dining room',9:'Balcony',10:'Utility room',11:'Study',12:'Nursery',13:'Recreation room',14:'Storage room',15:'Other'}

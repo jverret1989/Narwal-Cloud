@@ -76,6 +76,8 @@ def compare(before, after):
         raise ValueError("Filter changed")
     result = {}
     for key in ("maintain", "replace"):
+        if key not in after:
+            continue  # No reply is not evidence that a reminder cleared.
         old, new = set(before[key]), set(after[key])
         result[key + "_removed"] = sorted(old - new)
         result[key + "_added"] = sorted(new - old)

@@ -73,6 +73,27 @@ def part_image(value):
     return value, "eligible"
 
 
+def _untimed_details(row: dict) -> dict:
+    """Identify possible separate reminders without exposing arbitrary cloud text."""
+    name = row.get("name")
+    label = name.strip().casefold() if isinstance(name, str) else ""
+    details = {}
+    if label in {
+        "mop self-cleaning scraper", "caster", "detergent", "carpet cleaning main brush cover",
+        "wash ribs", "cleaning tray", "base station replaceable cleaning filter", "sensors",
+    }:
+        details["part"] = label
+    for key, camel in (("progress_bar_switch", "progressBarSwitch"), ("reset_btn_switch", "resetBtnSwitch")):
+        value = field(row, key, camel)
+        if value in (True, False, "1", "0"):
+            details[key] = value in (True, "1")
+    for key, camel in (("usage_duration", "usageDuration"), ("total_duration", "totalDuration")):
+        value = consumable_type(field(row, key, camel))
+        if value is not None:
+            details[key] = value
+    return details
+
+
 def consumable_inventory(envelope: list[str], rows: list, timed: dict) -> dict:
     """Describe the response without retaining arbitrary values, URLs or text."""
     paths = set()
@@ -124,7 +145,9 @@ def consumable_inventory(envelope: list[str], rows: list, timed: dict) -> dict:
         numbers = {}
         inspect(row, "", numbers)
         # Only repeat identifiers already exposed by the timed HA entities.
-        parts.append({"component_code": code if isinstance(code, str) and code in timed else None,
+        timed_code = code if isinstance(code, str) and code in timed else None
+        parts.append({"component_code": timed_code,
+                      **(_untimed_details(row) if timed_code is None else {}),
                       "icon_status": part_image(row.get("icon"))[1],
                       "numbers": numbers})
     return {"response_fields": sorted(envelope[:32]), "row_count": len(rows),
