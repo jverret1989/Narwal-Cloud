@@ -1,4 +1,11 @@
+## v0.28.12 - Retire the Flow 2 Wash Ribs experiment
+
+- Removed the experimental button and its MQTT command. Setup removes the old button from the entity registry, including disabled entries. Remove any references to it from custom dashboards or automations.
+- Kept **Reset in HA**, cloud usage tracking, read-only diagnostics and saved trial results. Use the Narwal app to reset the cloud timer. See the [Flow 2 filter findings](docs/flow-2-filter-reset.md).
+
 ## v0.28.11 — Flow 2 Wash Ribs reset experiment (card v0.23.6)
+
+**Historical instructions only. The trial was retired in v0.28.12.**
 
 **The link between maintenance ID 4 and the Base Station Replaceable Cleaning Filter is unverified.** This one-time test may clear a different reminder. The experimental button is disabled by default.
 

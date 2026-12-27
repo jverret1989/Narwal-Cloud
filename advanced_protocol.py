@@ -34,13 +34,6 @@ def reset_payload(code):
     return blob(1, pb_int(2, code))
 
 
-def wash_ribs_payload():
-    """ResetConsumableInfo_Request.consumableInfo.maintainItems only.
-
-    Field 2 with this same ID would target the clear water filter.
-    """
-    return blob(1, pb_int(1, WASH_RIBS))
-
 # Upstream RoomInfo.type enum mapping (MIT attribution in LICENSE).
 ROOM_TYPES = {1:'Master bedroom',2:'Bedroom',3:'Living Room',4:'Kitchen',5:'Bathroom',6:'Toilet',7:'Dining room',8:'Dining room',9:'Balcony',10:'Utility room',11:'Study',12:'Nursery',13:'Recreation room',14:'Storage room',15:'Other'}
 

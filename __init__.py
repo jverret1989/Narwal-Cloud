@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from homeassistant.const import Platform
+from homeassistant.helpers import entity_registry
 
 from .coordinator import MaintenanceCoordinator
-from .const import OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_MAP, OPTION_SETTINGS
+from .const import DOMAIN, OPTION_LIVE_STATUS, OPTION_VACUUM_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_MAP, OPTION_SETTINGS
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
@@ -38,6 +39,14 @@ async def async_setup(hass, config):
 async def async_setup_entry(hass, entry):
     coordinator = MaintenanceCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
+    # Retire the v0.28.11 trial even if live status or resets are now disabled.
+    registry = entity_registry.async_get(hass)
+    trial_uid = f"{coordinator.client.region}:{coordinator.device_id}:station:wash_ribs_trial"
+    trial_id = registry.async_get_entity_id("button", DOMAIN, trial_uid)
+    if trial_id:
+        registered = registry.async_get(trial_id)
+        if registered and registered.config_entry_id == entry.entry_id:
+            registry.async_remove(trial_id)
     entry.runtime_data = coordinator
     coordinator.live = None
     if entry.options.get(OPTION_LIVE_STATUS, False):
@@ -49,7 +58,6 @@ async def async_setup_entry(hass, entry):
             await coordinator.live.plans.load()
     else:
         from homeassistant.helpers.storage import Store
-        from .const import DOMAIN
         await Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.map').async_remove()
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     coordinator.platforms = platforms(entry)
