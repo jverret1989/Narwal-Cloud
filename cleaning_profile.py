@@ -9,9 +9,9 @@ from copy import deepcopy
 FLOW2_PRODUCT_ID = 'iSuVlI1If2'
 FREO_X_ULTRA_PRODUCT_ID = 'EHf6cRNRGT'
 FREO_Z_ULTRA_PRODUCT_ID = 'hEA7OEshlx'
-# Issue #4, EU firmware v01.13.11.02. Readings are not proof of command support.
+# Preserve the original single-room YAML contract from v0.28.14.
 Z_ULTRA_PAIRS = frozenset({(3, 1), (4, 2), (1, 3)})
-# One pass per trial. Unused settings are omitted by start_payload.
+# Community-tested one-pass presets. Unused settings are omitted by start_payload.
 Z_ULTRA_PRESETS = {
     'Vacuum then mop': (3, 1),
     'Vacuum': (2, 2),
@@ -20,12 +20,12 @@ Z_ULTRA_PRESETS = {
 }
 
 
-def z_ultra_settings_allowed(mode, fan, humidity):
-    if not isinstance(mode, str) or type(fan) is not int or type(humidity) is not int:
-        return False
-    if mode == 'Vacuum then mop':
-        return (fan, humidity) in Z_ULTRA_PAIRS
-    return Z_ULTRA_PRESETS.get(mode) == (fan, humidity)
+def z_ultra_settings_allowed(mode, fan, humidity, passes):
+    # Three cycles would switch to the Flow 2 custom task encoder.
+    return (isinstance(mode, str) and mode in Z_ULTRA_PRESETS
+            and type(fan) is int and 1 <= fan <= 4
+            and type(humidity) is int and 1 <= humidity <= 3
+            and type(passes) is int and passes in (1, 2))
 
 PROFILES = {
     FLOW2_PRODUCT_ID: {
@@ -48,9 +48,10 @@ UNKNOWN = {'name': 'Unrecognized model', 'status': 'unverified',
 
 
 PROFILES[FREO_Z_ULTRA_PRODUCT_ID] = {
-    **UNKNOWN, 'name': 'Freo Z Ultra', 'status': 'community-tested single-room Vacuum then mop',
+    **UNKNOWN, 'name': 'Freo Z Ultra', 'status': 'community-tested single-room presets',
     'fan': [[1, 'Noise Reduction'], [2, 'Standard'], [3, 'Turbo'], [4, 'Max']],
     'humidity': [[1, 'Slightly dry'], [2, 'Standard'], [3, 'High']],
+    'passes': [[1, '1×'], [2, '2×']],
     'experimental': ['freo_z_ultra_room_trial'],
 }
 

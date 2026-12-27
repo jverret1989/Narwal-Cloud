@@ -1246,10 +1246,10 @@ class LiveStatus:
             # Never let the trial unlock general starts, plans or preference writes.
             if (not self.z_ultra_trial_enabled or self.profile.product_id != FREO_Z_ULTRA_PRODUCT_ID
                     or type(expected_map_id) is not int or expected_map_id <= 0
-                    or not isinstance(rooms, list) or len(rooms) != 1
-                    or type(rooms[0]) is not int or rooms[0] <= 0
-                    or type(passes) is not int or passes != 1
-                    or not z_ultra_settings_allowed(mode, fan, humidity)
+                    or not isinstance(rooms, list) or not rooms
+                    or any(type(rid) is not int or rid <= 0 for rid in rooms)
+                    or len(set(rooms)) != len(rooms)
+                    or not z_ultra_settings_allowed(mode, fan, humidity, passes)
                     or any(v is not None for v in (zone, expected_grid, room_preferences, precision, smart_clean))):
                 raise ServiceValidationError('Freo Z Ultra trial disabled or unsupported parameters. No action sent.')
             rooms = list(rooms)

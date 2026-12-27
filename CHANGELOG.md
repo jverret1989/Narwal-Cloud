@@ -1,3 +1,11 @@
+## v0.28.16 - Freo Z Ultra room selection and preferences (card v0.23.8)
+
+- Select one or more rooms in order, then choose suction, mop humidity and one or two cleaning cycles. The selected settings apply to every room. The confirmation shows the room order and settings.
+- [Community testing](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8125406794) confirmed all four one-room, one-pass presets. **Multiple rooms, changed preferences and two cycles are experimental.** Supervise new combinations. Three cycles, zones and scheduled starts remain unavailable for this model.
+- Existing single-room actions and the Freo Z Ultra opt-in are preserved. The trial still requires a fresh matching map and an idle, docked robot.
+
+Update through HACS, restart Home Assistant and refresh the dashboard. See the [room cleaning guide](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.16/docs/features.md#freo-z-ultra-room-cleaning).
+
 ## v0.28.15 - Freo Z Ultra dashboard trials (card v0.23.7)
 
 - Start a supervised, single-pass clean in one room from the bundled dashboard. [Issue #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8118143296) confirmed Vacuum then mop with Turbo and Slightly dry. Vacuum, Mop and Vacuum and mop are experimental and await hardware testing.

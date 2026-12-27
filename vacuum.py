@@ -2,7 +2,7 @@
 from homeassistant.components.vacuum import StateVacuumEntity, VacuumActivity, VacuumEntityFeature
 from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN, VERSION, OPTION_Z_ULTRA_TRIAL
-from .cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID, Z_ULTRA_PRESETS
+from .cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID, Z_ULTRA_PAIRS, Z_ULTRA_PRESETS
 from .zone_protocol import zone_rectangles
 from .control_protocol import activity_name, PREFERENCE_OPTIONS, command_allowed
 from homeassistant.exceptions import ServiceValidationError
@@ -138,6 +138,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'preferences_enabled':self.live.preferences_enabled,
                 'freo_z_ultra_trial_enabled': self.live.z_ultra_trial_enabled,
                 'freo_z_ultra_trial_modes': list(Z_ULTRA_PRESETS) if self.live.z_ultra_trial_enabled else [],
+                'freo_z_ultra_room_settings': self.live.z_ultra_trial_enabled,
                 'freo_z_ultra_start_block': self.live.clean_start_block_reason(z_ultra_trial=True) if self.live.z_ultra_trial_enabled else None,
                 'settings_enabled':self.live.settings_enabled, 'settings_entities':self._settings_entities(),
                 'card_buttons':self._card_buttons(),
@@ -200,6 +201,18 @@ class NarwalCloudVacuum(StateVacuumEntity):
 
     async def async_send_command(self,command,params=None,**kwargs):
         if command == OPTION_Z_ULTRA_TRIAL:
+            if isinstance(params, dict) and 'rooms' in params:
+                required = {'map_id', 'rooms', 'mode', 'passes', 'experimental_confirmed'}
+                if params.get('mode') != 'Mop':
+                    required.add('fan')
+                if params.get('mode') != 'Vacuum':
+                    required.add('humidity')
+                if set(params) != required or params['experimental_confirmed'] is not True:
+                    raise ServiceValidationError('Check room settings and confirm the Freo Z Ultra trial.')
+                return await self.live.async_start_clean(
+                    params['rooms'], params['mode'], params.get('fan', 2), params.get('humidity', 2),
+                    params['passes'], expected_map_id=params['map_id'], z_ultra_trial=True,
+                )
             if (isinstance(params, dict) and set(params) == {'map_id', 'room_id', 'mode', 'experimental_confirmed'}
                     and params['experimental_confirmed'] is True and isinstance(params['mode'], str)
                     and params['mode'] in Z_ULTRA_PRESETS):
@@ -209,6 +222,8 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 )
             if (not isinstance(params, dict)
                     or set(params) != {'map_id', 'room_id', 'fan', 'humidity', 'experimental_confirmed'}
+                    or type(params['fan']) is not int or type(params['humidity']) is not int
+                    or (params['fan'], params['humidity']) not in Z_ULTRA_PAIRS
                     or params['experimental_confirmed'] is not True):
                 raise ServiceValidationError('Supply map_id, room_id, a supported mode or fan/humidity pair, and experimental_confirmed: true.')
             return await self.live.async_start_clean(

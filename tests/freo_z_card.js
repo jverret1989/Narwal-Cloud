@@ -5,14 +5,15 @@ class Element {
   attachShadow(){this.shadowRoot=new Element();}
   insertBefore(node,ref){this.children.splice(this.children.indexOf(ref),0,node);}
   getBoundingClientRect(){return {height:0};}
-  append(...nodes){this.children.push(...nodes);}
+  append(...nodes){for(const node of nodes)if(typeof node==='object')node.parent=this;this.children.push(...nodes);}
+  prepend(...nodes){this.children.unshift(...nodes);}
   get childElementCount(){return this.children.length;}
   replaceChildren(...nodes){this.children=nodes;}
   addEventListener(event,fn){this[event]=fn;}
   setAttribute(k,v){this[k]=v;}
   querySelector(){return null;}
   querySelectorAll(){return [];}
-  find(label){return this.textContent===label?this:this.children.map(n=>n.find?.(label)).find(Boolean);}
+  find(label){if(this.hidden)return;return this.textContent===label?this:this.children.map(n=>n.find?.(label)).find(Boolean);}
 }
 global.Element=Element;
 global.HTMLElement=Element;
@@ -47,6 +48,34 @@ for(const mode of a.freo_z_ultra_trial_modes){
   assert.deepEqual(calls.at(-1).slice(0,4),['vacuum','send_command','vacuum.test',
     {command:'freo_z_ultra_room_trial',params:{map_id:1,room_id:2,mode,experimental_confirmed:true}}]);
   assert(calls.at(-1)[4].includes('Kitchen'));
+}
+a.freo_z_ultra_room_settings=true;
+a.model_profile={cleaning_preferences:{
+  fan:[[1,'Noise Reduction'],[2,'Standard'],[3,'Turbo'],[4,'Max']],
+  humidity:[[1,'Slightly dry'],[2,'Standard'],[3,'High']],
+  passes:[[1,'1×'],[2,'2×']]
+}};
+card._render();
+find('Kitchen').click();find('Hall').click();
+assert.deepEqual([...card._selected],['2','1']);
+find('Max').click();find('High').click();find('2×').click();
+find('Start 2 rooms').click();
+assert.deepEqual(calls.at(-1)[3].params,{map_id:1,rooms:[2,1],mode:'Vacuum then mop',
+  fan:4,humidity:3,passes:2,experimental_confirmed:true});
+assert(calls.at(-1)[4].includes('Kitchen → Hall'));
+assert(calls.at(-1)[4].includes('Experimental'));
+find('Clear').click();assert.equal(card._selected.size,0);
+find('Hall').click();
+for(const mode of ['Mop','Vacuum','Vacuum and mop']){
+  find(mode).parent.click();
+  find('Start one room').click();
+  const params=calls.at(-1)[3].params;
+  assert.equal(params.mode,mode);
+  assert.equal(params.passes,1);
+  assert.equal(params.fan,mode==='Mop'?undefined:mode==='Vacuum'?2:3);
+  assert.equal(params.humidity,mode==='Vacuum'?undefined:1);
+  assert.equal('fan' in params,mode!=='Mop');
+  assert.equal('humidity' in params,mode!=='Vacuum');
 }
 a.freo_z_ultra_start_block='Wait for drying';card._render();
 assert(find('Start one room').disabled);

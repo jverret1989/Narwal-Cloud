@@ -117,6 +117,44 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
                 "map_id": 7, "room_id": 8, "mode": mode, "experimental_confirmed": True})
             self.assertEqual(self.writes(), [start_payload(self.map, [8], mode, fan, humidity, 1)])
 
+    async def configured_trial(self, **changes):
+        params = {"map_id": 7, "rooms": [9, 8], "mode": "Vacuum and mop",
+                  "fan": 4, "humidity": 3, "passes": 2, "experimental_confirmed": True, **changes}
+        if params["mode"] == "Vacuum":
+            del params["humidity"]
+        if params["mode"] == "Mop":
+            del params["fan"]
+        await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, params)
+
+    async def test_room_order_and_shared_settings(self):
+        for mode in ("Vacuum", "Mop", "Vacuum then mop", "Vacuum and mop"):
+            for passes in (1, 2):
+                self.robot()
+                await self.configured_trial(mode=mode, passes=passes)
+                self.assertEqual(self.writes(), [start_payload(self.map, [9, 8], mode, 4, 3, passes)])
+                self.assertEqual(self.live._active_job["rooms"], [9, 8])
+
+    async def test_configured_trial_guardrails(self):
+        for change in ({"rooms": []}, {"rooms": [8, 8]}, {"rooms": [True]}, {"rooms": [9, 10]},
+                       {"rooms": "8"}, {"rooms": None}, {"fan": 5}, {"fan": False},
+                       {"humidity": 4}, {"passes": 3}, {"passes": True}, {"map_id": 1},
+                       {"mode": "Custom"}, {"zone": []}, {"experimental_confirmed": 1}):
+            self.robot()
+            with self.assertRaises(HAError):
+                await self.configured_trial(**change)
+            self.assertFalse(self.writes())
+        for product, enabled in ((FREO_X_ULTRA_PRODUCT_ID, True), (FLOW2_PRODUCT_ID, True),
+                                 (FREO_Z_ULTRA_PRODUCT_ID, False)):
+            self.robot(product, enabled)
+            with self.assertRaises(HAError):
+                await self.configured_trial()
+            self.live._exchange.assert_not_awaited()
+        self.robot()
+        self.map["blocked"] = [8]
+        with self.assertRaises(HAError):
+            await self.configured_trial()
+        self.assertFalse(self.writes())
+
     async def test_card_guards(self):
         params = {"map_id": 7, "room_id": 8, "mode": "Vacuum", "experimental_confirmed": True}
         for change in ({"mode": "Zone"}, {"mode": []}, {"room_id": [8, 9]},
