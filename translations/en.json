@@ -39,6 +39,7 @@
           "vacuum_controls": "Enable experimental vacuum controls",
           "station_controls": "Enable experimental base station controls",
           "cleaning_preferences": "Enable experimental cleaning preferences",
+          "freo_x_ultra_rooms": "Enable experimental Freo X Ultra room and Assist control (area requests vacuum once)",
           "freo_z_ultra_room_trial": "Enable experimental Freo Z Ultra room cleaning on the dashboard",
           "maintenance_resets": "Enable experimental maintenance reset buttons",
           "map_controls": "Enable experimental map and room cleaning",
@@ -52,7 +53,7 @@
       }
     },
     "error": {
-      "trial_dependencies": "Enable live MQTT status, vacuum controls and map and room cleaning together, or turn off the Freo Z Ultra trial.",
+      "trial_dependencies": "Enable live MQTT status, vacuum controls and map and room cleaning together, or turn off experimental room cleaning.",
       "invalid_room_overrides": "Enter valid JSON with positive map and room IDs and names (max 100 characters)."
     }
   }

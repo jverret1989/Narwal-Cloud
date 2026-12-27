@@ -8,6 +8,7 @@ from copy import deepcopy
 
 FLOW2_PRODUCT_ID = 'iSuVlI1If2'
 FREO_X_ULTRA_PRODUCT_ID = 'EHf6cRNRGT'
+X_ULTRA_ROOM_MODES = ('Vacuum', 'Mop', 'Vacuum and mop', 'Vacuum then mop')
 FREO_Z_ULTRA_PRODUCT_ID = 'hEA7OEshlx'
 # Preserve the original single-room YAML contract from v0.28.14.
 Z_ULTRA_PAIRS = frozenset({(3, 1), (4, 2), (1, 3)})

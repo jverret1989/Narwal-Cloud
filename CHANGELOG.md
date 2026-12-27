@@ -1,3 +1,11 @@
+## v0.28.17 - Freo X Ultra room cleaning and Assist trial (card v0.23.9)
+
+- Freo X Ultra owners (product ID `EHf6cRNRGT`) can opt into Home Assistant area cleaning. Map vacuum segments to areas and expose the vacuum to Assist. Area requests start one vacuum-only pass. A changed room name or floor requires checking the mapping again.
+- The `clean_rooms` action supports explicit Vacuum, Mop, Vacuum and mop, or Vacuum then mop requests. The [setup guide and voice automation example](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.17/docs/features.md#freo-x-ultra-room-cleaning-and-assist) explain how to request mopping separately.
+- This feature defaults off and has been tested offline only. Freo Pro commands remain disabled pending product identification and verification. Ordinary Start on the X Ultra still only resumes paused cleaning.
+
+Update through HACS, restart Home Assistant and refresh the dashboard. Enable live MQTT, vacuum controls, map and room cleaning, and the Freo X Ultra room and Assist option. Supervise the first run in one mapped room. A voice or area request can start the robot immediately.
+
 ## v0.28.16 - Freo Z Ultra room selection and preferences (card v0.23.8)
 
 - Select one or more rooms in order, then choose suction, mop humidity and one or two cleaning cycles. The selected settings apply to every room. The confirmation shows the room order and settings.

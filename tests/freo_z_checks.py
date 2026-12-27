@@ -8,14 +8,15 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from reset_checks import HAError, LiveSensor, LiveStatus, SPECS, stub
 
-stub("homeassistant.components.vacuum", StateVacuumEntity=object,
-     VacuumActivity=str, VacuumEntityFeature=MagicMock())
+stub("homeassistant.components.vacuum", StateVacuumEntity=object, Segment=NS,
+     VacuumActivity=str, VacuumEntityFeature=NS(STATE=1, START=2, PAUSE=4, STOP=8,
+         RETURN_HOME=16, LOCATE=32, FAN_SPEED=64, SEND_COMMAND=128, CLEAN_AREA=256))
 from integration.advanced_protocol import START_TOPIC, start_payload
 from integration.cleaning_profile import (
     FLOW2_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID,
     cleaning_profile, validate_cleaning,
 )
-from integration.const import OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_Z_ULTRA_TRIAL
+from integration.const import OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_Z_ULTRA_TRIAL, OPTION_X_ULTRA_ROOMS
 from integration.vacuum import NarwalCloudVacuum
 
 
@@ -37,15 +38,22 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         flow.async_show_form = lambda **kw: kw["errors"] or kw["data_schema"]
         flow.add_suggested_values_to_schema = lambda schema, values: schema
         flow.async_create_entry = lambda **kw: kw["data"]
-        for product in (FLOW2_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID):
+        for product in (FLOW2_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, "unknown"):
             flow.config_entry = NS(data={"product_id": product}, options={})
             fields = await flow.async_step_init()
             supported = product == FREO_Z_ULTRA_PRODUCT_ID
             self.assertEqual(OPTION_Z_ULTRA_TRIAL in fields, supported)
+            self.assertEqual(OPTION_X_ULTRA_ROOMS in fields, product == FREO_X_ULTRA_PRODUCT_ID)
             params = {key: True for key in fields}
             params.update({OPTION_ROOM_OVERRIDES: "{}", OPTION_REFRESH_MINUTES: 60})
             saved = await flow.async_step_init(params)
             self.assertEqual(saved.get(OPTION_Z_ULTRA_TRIAL, False), supported)
+            if product == FREO_X_ULTRA_PRODUCT_ID:
+                self.assertTrue(saved[OPTION_X_ULTRA_ROOMS])
+                for key in (OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_LIVE_STATUS):
+                    self.assertEqual(await flow.async_step_init({**params, key: False}),
+                                     {OPTION_X_ULTRA_ROOMS: "trial_dependencies"})
+                continue
             for key in (OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_LIVE_STATUS, OPTION_Z_ULTRA_TRIAL):
                 saved = await flow.async_step_init({**params, key: False})
                 if supported and key != OPTION_Z_ULTRA_TRIAL:
@@ -75,6 +83,50 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
 
     def writes(self):
         return [c.args[1] for c in self.live._exchange.await_args_list if c.args[0] == START_TOPIC]
+
+    async def test_x_ultra_assist(self):
+        self.robot(FREO_X_ULTRA_PRODUCT_ID, **{OPTION_X_ULTRA_ROOMS: True})
+        self.assertTrue(self.vacuum._attr_supported_features & 256)
+        self.map["blocked"] = [9]
+        segments = await self.vacuum.async_get_segments()
+        self.assertEqual(segments, [NS(id="7:8", name="demo")])
+        self.vacuum.last_seen_segments = segments
+        await self.vacuum.async_clean_segments(["7:8"])
+        # One sweep, room 8, map 7. No humidity or mop cycle fields.
+        self.assertEqual(self.writes(), [bytes.fromhex("0a16 0807 1210 0a04 0801 1008 1206 0802 1002 2801 1801 2801")])
+
+    async def test_x_ultra_mapping_guards(self):
+        self.robot(FREO_X_ULTRA_PRODUCT_ID, **{OPTION_X_ULTRA_ROOMS: True})
+        self.vacuum.last_seen_segments = [NS(id="7:8", name="renamed"), NS(id="7:9", name="other")]
+        self.map["blocked"] = [9]
+        for segments in ([], ["7:8"], ["7:9"], ["6:9"], ["7:8","6:9"], ["9"], [8], ["7:99"]):
+            with self.assertRaises(HAError):
+                await self.vacuum.async_clean_segments(segments)
+        self.assertFalse(self.writes())
+
+    async def test_x_ultra_exact_product_and_opt_in(self):
+        for product, enabled in ((FREO_X_ULTRA_PRODUCT_ID, False), ("Pro", True),
+                                 (FREO_Z_ULTRA_PRODUCT_ID, True), ("unknown", True)):
+            self.robot(product, **{OPTION_X_ULTRA_ROOMS: enabled})
+            self.assertFalse(self.vacuum._attr_supported_features & 256)
+            with self.assertRaises(HAError):
+                await self.vacuum.async_clean_segments(["7:8"])
+            self.live._exchange.assert_not_awaited()
+
+    async def test_x_ultra_explicit_modes(self):
+        args = {"map_id": 7, "rooms": [9, 8], "mode": "Mop"}
+        for mode in ("Vacuum", "Mop", "Vacuum and mop", "Vacuum then mop"):
+            self.robot(FREO_X_ULTRA_PRODUCT_ID, **{OPTION_X_ULTRA_ROOMS: True})
+            await self.vacuum.async_send_command("clean_rooms", {**args, "mode": mode})
+            self.assertEqual(self.writes(), [start_payload(self.map, [9, 8], mode, 2, 2, 1)])
+        self.robot(FREO_X_ULTRA_PRODUCT_ID, **{OPTION_X_ULTRA_ROOMS: True})
+        for change in ({"rooms": []}, {"rooms": [8, 8]}, {"mode": None}, {"map_id": 1}, {"passes": 2}):
+            with self.assertRaises(HAError):
+                await self.vacuum.async_send_command("clean_rooms", {**args, **change})
+        self.base["clean_water_tank_code"] = 2
+        with self.assertRaises(HAError):
+            await self.vacuum.async_send_command("clean_rooms", args)
+        self.assertFalse(self.writes())
 
     async def test_read_only_labels(self):
         self.robot(enabled=False)
