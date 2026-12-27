@@ -89,6 +89,46 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
     def writes(self):
         return [c.args[1] for c in self.live._exchange.await_args_list if c.args[0] == START_TOPIC]
 
+    async def test_clear_paused_job(self):
+        from integration.live import REQUEST
+        from integration.control_protocol import COMMANDS, clean_start_block
+        for contact in (2, 3):
+            self.robot(FREO_X_ULTRA_PRODUCT_ID, **{OPTION_MAP: False})
+            paused = dict(self.base, station_contact_code=contact,
+                          robot_task_status_fields={"1": [4], "2": [1]})
+            self.assertIn("Clear paused job", clean_start_block(paused))
+            self.live.ready = True
+            self.live.automation_events = Mock()
+            self.live._exchange.side_effect = [
+                {"result_code": 1, "base_status": paused}, {"result_code": 1},
+                {"result_code": 1, "base_status": self.base},
+            ]
+            with patch("integration.live.asyncio.sleep", new_callable=AsyncMock):
+                await self.vacuum.async_send_command("clear_paused_job")
+            self.assertEqual([c.args[0] for c in self.live._exchange.await_args_list],
+                             [REQUEST, COMMANDS["stop"], REQUEST])
+            self.assertEqual(self.live.control_last_result["outcome"], "confirmed")
+
+    async def test_clear_rechecks_dock_and_pause(self):
+        for contact, task, paused in ((1, 4, 1), (None, 4, 1), (2, 4, 0), (2, 1, 0), (2, 14, 1)):
+            self.robot()
+            self.base.update(station_contact_code=contact,
+                             robot_task_status_fields={"1": [task], "2": [paused]})
+            with self.assertRaisesRegex(HAError, "No stop sent"):
+                await self.vacuum.async_send_command("clear_paused_job")
+            self.assertEqual(self.live._exchange.await_count, 1)
+
+    async def test_clear_unverified_no_retry(self):
+        self.robot()
+        self.base["robot_task_status_fields"] = {"1": [4], "2": [1]}
+        self.live.ready = True
+        self.live.automation_events = Mock()
+        with patch("integration.live.asyncio.sleep", new_callable=AsyncMock):
+            with self.assertRaisesRegex(HAError, "Idle is not confirmed"):
+                await self.vacuum.async_send_command("clear_paused_job")
+        self.assertEqual(self.live._exchange.await_count, 3)
+        self.assertEqual(self.live.control_last_result["outcome"], "acknowledged_not_verified")
+
     async def test_x_ultra_assist(self):
         self.robot(FREO_X_ULTRA_PRODUCT_ID, **{OPTION_X_ULTRA_ROOMS: True})
         self.assertTrue(self.vacuum._attr_supported_features & 256)

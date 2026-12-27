@@ -5,7 +5,7 @@ from .const import DOMAIN, VERSION, OPTION_Z_ULTRA_TRIAL
 from .cleaning_profile import ROOM_TRIAL_PRODUCT_IDS, Z_ULTRA_PAIRS, Z_ULTRA_PRESETS
 from .cleaning_profile import X_ULTRA_ROOM_MODES
 from .zone_protocol import zone_rectangles
-from .control_protocol import activity_name, PREFERENCE_OPTIONS, command_allowed
+from .control_protocol import activity_name, PREFERENCE_OPTIONS, command_allowed, paused_at_dock
 from homeassistant.exceptions import ServiceValidationError
 try:
     from homeassistant.components.vacuum import Segment
@@ -34,8 +34,8 @@ class NarwalCloudVacuum(StateVacuumEntity):
         if self.live.preferences_enabled and self.live.profile.cleaning()['configured_cleaning']:
             self._attr_supported_features = self._attr_supported_features | VacuumEntityFeature.FAN_SPEED
             self._attr_fan_speed_list = list(PREFERENCE_OPTIONS['set_fan_level'])
+        self._attr_supported_features |= VacuumEntityFeature.SEND_COMMAND
         if self.live.maps_enabled:
-            self._attr_supported_features |= VacuumEntityFeature.SEND_COMMAND
             if self.live.profile.cleaning()['configured_cleaning'] or self.live.x_ultra_rooms_enabled:
                 self._attr_supported_features |= CLEAN_AREA
         identifier = f'{coordinator.client.region}:{coordinator.device_id}'
@@ -149,6 +149,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'can_resume_cleaning':self.live.base_is_fresh() and self.live.supports_command('resume') and command_allowed('resume',self.live.base)[0],
                 'stop_and_dock_supported':self.live.supports_command('dock') and 'dock' in self.live.enabled_commands,
                 'can_stop_cleaning':self.live.base_is_fresh() and self.live.supports_command('stop') and command_allowed('stop',self.live.base)[0],
+                'can_clear_paused_job':self.live.base_is_fresh() and self.live.supports_command('stop') and paused_at_dock(self.live.base),
                 'individual_room_preferences_enabled':self.live.maps_enabled and self.live.controls_enabled and self.live.profile.has_tanks() and self.live.profile.cleaning(self.live.capability_flags)['individual_rooms'],
                 'integration_version':VERSION,
                 'local_plans_enabled':self.live.plans is not None,
@@ -211,6 +212,12 @@ class NarwalCloudVacuum(StateVacuumEntity):
         await self.live.async_start_clean(rooms,expected_map_id=ids[0][0])
 
     async def async_send_command(self,command,params=None,**kwargs):
+        if command == 'clear_paused_job':
+            if params not in (None, {}):
+                raise ServiceValidationError('No parameters expected.')
+            return await self.live.async_control('stop', clear_paused=True)
+        if not self.live.maps_enabled and command not in ('resume_cleaning', 'stop_and_dock'):
+            raise ServiceValidationError('Enable map controls to use this command.')
         if command == OPTION_Z_ULTRA_TRIAL:
             if isinstance(params, dict) and 'rooms' in params:
                 required = {'map_id', 'rooms', 'mode', 'passes', 'experimental_confirmed'}

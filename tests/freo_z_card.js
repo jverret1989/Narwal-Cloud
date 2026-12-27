@@ -97,4 +97,20 @@ for(const mode of ['Mop','Vacuum then mop','Vacuum and mop']){
   assert.equal(calls.at(-1)[3].params.mode,mode);
   assert(calls.at(-1)[4].includes(mode==='Vacuum and mop'?'Community tested':'Experimental'));
 }
+card._hass.states['vacuum.test'].state='paused';
+Object.assign(a,{station_contact:'Docked',can_stop_cleaning:true,can_clear_paused_job:true,
+  stop_and_dock_supported:true,robot_activity:'Paused (Vacuum and mop)'});
+card._render();
+assert(find('Resume'));
+assert(!find('Stop & dock'));
+find('Clear paused job').parent.click();
+assert.deepEqual(calls.at(-1).slice(0,4),['vacuum','send_command','vacuum.test',{command:'clear_paused_job'}]);
+assert(calls.at(-1)[4].includes('resume'));
+a.station_contact='Not docked';card._render();
+assert(!find('Clear paused job'));
+assert(find('Stop & dock'));
+a.station_contact='Charging contact';card._render();
+assert(find('Clear paused job'));
+a.data_freshness='Cached';card._render();
+assert(!find('Clear paused job'));
 console.log('Freo X and Z Ultra card checks passed');

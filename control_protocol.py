@@ -107,6 +107,17 @@ def activity_name(base):
     return None
 
 
+def paused_at_dock(base):
+    return (task_code(base, 1) in CLEANING and task_code(base, 2) == 1
+            and base.get('station_contact_code') in (2, 3))
+
+
+PAUSED_DOCK_MESSAGE = (
+    'A paused cleaning job is blocking new starts while docked. '
+    'Resume it or choose Clear paused job to end it, then wait for Idle.'
+)
+
+
 def clean_start_block(base, allow_mop_drying=True):
     """Allow only idle or explicitly reported mop drying for a new clean.
 
@@ -114,6 +125,8 @@ def clean_start_block(base, allow_mop_drying=True):
     the normal clean command; the robot decides whether to interrupt drying.
     """
     task = task_code(base, 1)
+    if paused_at_dock(base):
+        return PAUSED_DOCK_MESSAGE
     primary_drying = task == 14 and task_code(base, 12) == 4
     if not allow_mop_drying and (primary_drying or 4 in base.get('parallel_wash_statuses', [])):
         return 'Wait for mop drying to finish. This start cannot interrupt the dock cycle.'

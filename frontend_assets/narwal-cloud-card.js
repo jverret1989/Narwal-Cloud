@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.23.10 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.11 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -166,7 +166,7 @@ class NarwalCloudCard extends HTMLElement {
     if(this._busy||!this._hass||!id)return;
     if(confirmation&&!window.confirm(confirmation))return;
     this._busy=true;this._notice('Sending…');this._render();
-    try{await this._hass.callService(domain,service,{...data,entity_id:id});this._notice(['save_plan','enable_plan','delete_plan'].includes(data.command)?'Cleaning plan updated.':'Request sent.',3500);return true;}
+    try{await this._hass.callService(domain,service,{...data,entity_id:id});this._notice(data.command==='clear_paused_job'?'Paused job cleared. Robot is idle.':['save_plan','enable_plan','delete_plan'].includes(data.command)?'Cleaning plan updated.':'Request sent.',3500);return true;}
     catch(e){this._notice(`Request failed: ${e?.message||String(e)}`);return false;}
     finally{this._busy=false;this._render();}
   }
@@ -493,7 +493,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.10'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.11'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));
@@ -814,15 +814,26 @@ class NarwalCloudCard extends HTMLElement {
     if(configured&&!running&&!this._zoneMode&&mapEnabled&&!preview&&this._selected.size)actions.append(this._button('Start selected rooms','start',()=>{const chosen=[...this._selected].map(Number);this._call('vacuum','send_command',id,{command:'clean_rooms',params:{rooms:chosen,map_id:Number(ma.map_id),mode:this._mode,fan:this._fan,humidity:this._humidity,passes:this._passes,...(!this._roomPreferences&&this._precision!=null?{precision:this._precision}:{}),...(this._customSmart({mode:this._mode,room_preferences:this._roomPreferences,precision:this._precision,passes:this._passes})?{smart_clean:this._smartClean===true}:{}),...(this._roomPreferences?{room_preferences:this._roomPrefsFor(chosen,this._roomPreferences,{fan:this._fan,humidity:this._humidity,passes:this._passes,precision:this._precision})}:{})}},`Start ${this._mode.toLowerCase()} in ${chosen.length} selected room(s)?${(this._roomPreferences||this._precision!=null||this._passes===3)?' Experimental room preferences; supervise the first job.':''}${drying?" This may interrupt mop drying.":""}`);},!!startBlock||!this._selected.size));
     if(!running)actions.append(this._iconButton('mdi:home-import-outline','Dock',()=>this._call('vacuum','return_to_base',id),!available||!['cleaning','paused','returning','idle'].includes(state)||state==='docked'));if(actions.childElementCount)clean.append(actions);if(mapEnabled&&!preview&&(this._zoneMode?!!this._zone:!!this._selected.size)&&!running){if(startBlock)clean.append(this._el('div','selection-hint',startBlock));else if(drying)clean.append(this._el('div','selection-hint','Mop drying is active. Starting a clean may interrupt drying.'));}
     const secondary=this._el('div','secondary');
-    const stopDock=a.stop_and_dock_supported===true;
+    const pausedDock=paused&&fresh&&['Docked','Charging contact'].includes(a.station_contact);
+    const clearPaused=pausedDock&&stopAllowed&&a.can_clear_paused_job===true;
+    const stopDock=!pausedDock&&a.stop_and_dock_supported===true;
     const stop=this._iconButton('mdi:stop',stopDock?'Stop & dock':'Stop',()=>stopDock?this._call('vacuum','send_command',id,{command:'stop_and_dock'},'End the cleaning task and return to the dock?'):this._call('vacuum','stop',id,{},'Stop the current cleaning task?'),!stopAllowed);
     if(stopDock)stop.title='End cleaning and return to the dock';
     if(running)stop.classList.add('active-stop');
     if(running&&(cleaning||paused)){const toggle=this._iconButton(paused?'mdi:play':'mdi:pause',paused?'Resume':'Pause',()=>paused?(a.maps_enabled!==false?this._call('vacuum','send_command',id,{command:'resume_cleaning'}):this._call('vacuum','start',id)):this._call('vacuum','pause',id),paused?!resumeAllowed:!pauseAllowed);toggle.classList.add('active-toggle');secondary.append(toggle);}
-    if(running||stopAllowed)secondary.append(stop);
+    if(clearPaused){
+      const clear=this._iconButton('mdi:stop-circle-outline','Clear paused job',()=>this._call(
+        'vacuum','send_command',id,{command:'clear_paused_job'},
+        'End the paused cleaning job? You won’t be able to resume it. No new cleaning will start.'
+      ));
+      clear.classList.add('active-stop');secondary.append(clear);
+    }else if(running||stopAllowed)secondary.append(stop);
     if(!running)secondary.append(this._iconButton('mdi:map-marker-radius','Locate',()=>this._call('vacuum','locate',id),!available));
     clean.append(secondary);
-    if(running)clean.append(this._el('small','stamp',stopAllowed?'Room selection and cleaning preferences locked while job is active.':'Waiting for robot status that permits stopping.'));
+    if(pausedDock)clean.append(this._el('div','selection-hint',clearPaused?
+      'The robot is docked with a paused job. Resume it to continue, or clear it and wait for Idle before starting a new clean.':
+      'A paused job is blocking new starts at the dock. Check the job in the Narwal app before starting a new clean.'));
+    else if(running)clean.append(this._el('small','stamp',stopAllowed?'Room selection and cleaning preferences locked while job is active.':'Waiting for robot status that permits stopping.'));
     const stations=[['wash_entity','mdi:waves','Wash mop'],['dry_entity','mdi:weather-windy','Dry mop'],['wash_and_dry_entity','mdi:water-sync','Wash & dry'],['empty_entity','mdi:delete-outline','Empty dustbin']].filter(([k])=>a.station_controls_enabled!==false&&this._ref(k)&&!(k==='dry_entity'&&flags.single_dry_mop===false));
     const dock=this._el('section','panel');dock.append(this._el('h2','','Base station'));for(const [label,val] of [['Station activity',available?a.station_activity:null],['Station contact',available?a.station_contact:null],['Clean water tank',available?a.clean_water_tank:null],['Dirty water tank',available?a.dirty_water_tank:null],
       ['Station bag',fresh?a.station_bag_status:null],['Dust box',fresh?a.dust_box_state:null]]){if(a.model_profile&&['Clean water tank','Dirty water tank'].includes(label)&&!a.model_profile.observed_status_fields?.includes(label==='Clean water tank'?'clean_water_tank_code':'dirty_water_tank_code'))continue;const item=this._el('div','dock-row');item.append(this._el('span','',label),this._el('strong','',val||'—'));dock.append(item);}const g=this._el('div','station-grid');for(const [k,icon,label] of stations)g.append(this._iconButton(icon,label,()=>this._call('button','press',this._ref(k),{},`${label}?`),!idle||!['Docked','Charging contact'].includes(a.station_contact)||!this._buttonAvailable(this._state(k))));dock.append(g);if(!stations.length)dock.append(this._el('small','','No enabled station controls detected.'));

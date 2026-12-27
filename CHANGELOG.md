@@ -1,3 +1,11 @@
+## v0.28.19 - Clear a paused cleaning job at the dock (card v0.23.11)
+
+- On the Clean tab, a paused, docked robot with fresh status and stop support offers **Resume** and **Clear paused job**. Clearing ends the job permanently after confirmation. The integration checks the robot again before sending one stop, without a return-to-base request.
+- New messages explain why a paused job blocks cleaning and warn when Idle cannot be verified. See the [troubleshooting guide](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.19/docs/troubleshooting.md#paused-while-docked) for the manual stop fallback.
+- Thanks to [@noanflaherty](https://github.com/jverret1989/Narwal-Cloud/pull/5#issuecomment-8128217716) for reporting this on the Freo X Ultra and verifying the manual workaround.
+
+Update through HACS, restart Home Assistant and refresh the dashboard. No job is cleared automatically.
+
 ## v0.28.18 - Freo X Ultra dashboard and Assist controls (card v0.23.10)
 
 Thanks to [@noanflaherty](https://github.com/noanflaherty) for contributing the Freo X Ultra dashboard integration and testing it on firmware v01.09.01.00 in [PR #5](https://github.com/jverret1989/Narwal-Cloud/pull/5).

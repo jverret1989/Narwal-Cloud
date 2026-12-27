@@ -42,6 +42,7 @@ from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, dec
 from .const import OPTION_SETTINGS, OPTION_PLANS, OPTION_Z_ULTRA_TRIAL, OPTION_X_ULTRA_ROOMS
 from homeassistant.helpers.storage import Store
 from .control_protocol import CLEANING, COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload, clean_start_block, CleanStartDeferred
+from .control_protocol import paused_at_dock, PAUSED_DOCK_MESSAGE
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 _LOGGER = logging.getLogger(__name__)
@@ -915,7 +916,9 @@ class LiveStatus:
                     and self.base_is_fresh() and command_allowed(command, self.base)[0])
 
     @single_flight(action_key)
-    async def async_control(self, command, value=None, *, return_to_dock=False):
+    async def async_control(self, command, value=None, *, return_to_dock=False, clear_paused=False):
+        if clear_paused and (command != 'stop' or return_to_dock):
+            raise ServiceValidationError('Clearing a paused job requires stop only.')
         if return_to_dock and (command != "stop" or not self.supports_command("dock") or "dock" not in self.enabled_commands):
             raise ServiceValidationError("Stop and dock is unavailable on this robot.")
         if command not in self.enabled_commands or not self.supports_command(command):
@@ -933,6 +936,8 @@ class LiveStatus:
             base = before.get('base_status')
             if before.get('result_code') != 1 or not base:
                 raise HomeAssistantError('Could not verify fresh robot status. No control command sent.')
+            if clear_paused and not paused_at_dock(base):
+                raise ServiceValidationError('Robot is no longer paused at the dock. No stop sent.')
             allowed, reason = command_allowed(command, base)
             if not allowed:
                 raise ServiceValidationError(reason)
@@ -965,6 +970,15 @@ class LiveStatus:
                     after = await self._exchange(REQUEST)
                 except HomeAssistantError:
                     self.last_error = 'Command acknowledged; status refresh failed'
+            if clear_paused:
+                current = (after or {}).get('base_status') or {}
+                verified = bool(after and after.get('result_code') == 1 and task_code(current, 1) == 1
+                                and task_code(current, 2) != 1)
+                self.control_last_result['outcome'] = 'confirmed' if verified else 'acknowledged_not_verified'
+                self.notify()
+                if not verified:
+                    raise HomeAssistantError('Stop acknowledged, but Idle is not confirmed. Check the Narwal app before retrying.')
+                return
             if return_to_dock:
                 await self._dock_after_stop(after)
                 return
@@ -1133,6 +1147,8 @@ class LiveStatus:
 
     def clean_start_block_reason(self, *, z_ultra_trial=False):
         """Explain the cached status guard; actual starts still request fresh status."""
+        if self.base_is_fresh() and paused_at_dock(self.base):
+            return PAUSED_DOCK_MESSAGE
         if not self.maps_enabled or not self.controls_enabled:
             return 'Enable map and vacuum controls first.'
         if not (z_ultra_trial and self.z_ultra_trial_enabled) and not self.profile.cleaning(self.capability_flags)['configured_cleaning']:
@@ -1276,6 +1292,8 @@ class LiveStatus:
             raise ServiceValidationError('Configured cleaning is not verified for this robot model. No action sent.')
         async with self.control_lock:
             if self.active_job_info():
+                if self.base_is_fresh() and paused_at_dock(self.base):
+                    raise CleanStartDeferred(PAUSED_DOCK_MESSAGE)
                 raise CleanStartDeferred('A cleaning start is already acknowledged or active. No cleaning started.')
             await self._fresh_clean_start(allow_mop_drying)
             snapshot = await self._fetch_map_locked(raw_snapshot=True) if zone is not None else await self._fetch_map_locked()

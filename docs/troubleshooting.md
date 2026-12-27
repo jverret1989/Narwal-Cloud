@@ -23,6 +23,17 @@
 | Schedule did not run | Confirm HA was running, plan enabled, correct local time/day and valid map/rooms. Inspect last dispatch/execution results and recovery options. |
 | Watchman missing button warnings | Use card editor's Remove saved action button references, then Save; intentional manual overrides need separate review. |
 
+## Paused while docked
+
+After a Home Assistant restart, the robot may still report a paused cleaning job even though it is on the dock. That job blocks new starts. Return to base cannot clear it because the robot is already docked.
+
+- Choose **Resume** on the Clean tab to continue the existing job.
+- To abandon it, choose **Clear paused job** and confirm. The job cannot be resumed afterward. The integration checks that the robot is still paused and docked, sends one stop without requesting a return to base, then checks for Idle. Nothing is cleared automatically on restart.
+- If the button is missing, refresh the dashboard and check for fresh status and enabled vacuum controls. As a fallback, verify the intended job is still paused and use **Developer Tools → Actions → Vacuum: Stop** (`vacuum.stop`) on that robot. This action can also stop active cleaning.
+- Wait for **Idle** before starting another clean. If the command times out or Idle is unconfirmed, check the robot and Narwal app before retrying. If drying, washing or disinfection is running, let it finish.
+
+Thanks to [@noanflaherty for reporting this behavior on the Freo X Ultra](https://github.com/jverret1989/Narwal-Cloud/pull/5#issuecomment-8128217716).
+
 ## Download diagnostics
 
 Open **Settings → Devices & services → Narwal – Cloud**, then use the integration entry's menu to download diagnostics (menu location can vary with HA version). Diagnostics include connection/polling health, model/product information, recognized capabilities and consumable information. Credentials, device identifiers and room overrides are intentionally redacted or omitted in the diagnostic exporter, but always inspect the downloaded file and any logs/screenshots before sharing. Never post passwords, tokens, emails, device serial numbers, exact addresses or private floor maps.

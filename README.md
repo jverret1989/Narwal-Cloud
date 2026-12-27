@@ -37,7 +37,7 @@ Unlike a dashboard that only starts and stops a vacuum, Narwal – Cloud aims to
 | **Room cleaning** | Select rooms in order; choose vacuum, mop, vacuum and mop, or vacuum then mop when supported. |
 | **Individual room preferences** | Set suction, mopping humidity, cycle count and coverage precision per room in the supported vacuum-and-mop workflow. |
 | **Zone cleaning** | Draw, move and resize up to two separate rectangular zones on supported active maps. |
-| **Robot controls** | Pause, resume, stop, dock and locate where supported; card Stop & dock combines stop and return. |
+| **Robot controls** | Pause, resume, stop, dock and locate where supported; use [Clear paused job](docs/troubleshooting.md#paused-while-docked) to end a paused clean at the dock. |
 | **Base station** | View tank and contact status, wash/dry mop and empty dustbin where supported. |
 | **Maintenance** | Track timed consumable life, remaining/used hours and maintenance due; check experimental replacement resets against cloud usage. |
 | **Cleaning history** | Native cloud records and statistics, period charts, locally observed fallback, room pass activity and recent locally captured maps. |
