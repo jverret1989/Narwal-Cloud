@@ -56,7 +56,7 @@ In the card, open Settings → About Narwal – Cloud to see the product ID, act
 | --- | --- |
 | Narwal Flow 2 | Development model; partial real-device validation, ongoing testing |
 | Narwal Flow | Not verified; testers welcome |
-| Freo Z Ultra | [Community report #4](https://github.com/jverret1989/Narwal-Cloud/issues/4) confirms maps, history, settings, mop washing and drying, pause, resume, stop, locate and return. Dust collection returned result 27. New cleaning starts and plans remain unavailable. |
+| Freo Z Ultra (`hEA7OEshlx`) | [Community report #4](https://github.com/jverret1989/Narwal-Cloud/issues/4) confirms maps, history, settings, mop washing and drying, pause, resume, stop, locate and return. [Empty dustbin works after reseating the bag](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8113097030). Confirmed app labels and an [opt-in single-room trial](docs/features.md#freo-z-ultra-single-room-trial) are available. Start remains resume-only and plans cannot run. |
 | Freo X Ultra (`EHf6cRNRGT`) | [Community report #3](https://github.com/jverret1989/Narwal-Cloud/issues/3) confirms US login, consumables, telemetry, errors, maps, history and settings reads. Writes remain unverified. |
 | Freo Z, Z10 series, Freo X and X Plus | Not verified. Testers welcome. |
 | Other Narwal models | Unknown; testers welcome |

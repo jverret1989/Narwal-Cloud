@@ -1,7 +1,7 @@
 """Native vacuum entity; opt-in, experimental, no automatic cleaning."""
 from homeassistant.components.vacuum import StateVacuumEntity, VacuumActivity, VacuumEntityFeature
 from homeassistant.helpers.device_registry import DeviceInfo
-from .const import DOMAIN, VERSION
+from .const import DOMAIN, VERSION, OPTION_Z_ULTRA_TRIAL
 from .zone_protocol import zone_rectangles
 from .control_protocol import activity_name, PREFERENCE_OPTIONS, command_allowed
 from homeassistant.exceptions import ServiceValidationError
@@ -129,6 +129,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'mqtt_connection':v.get('mqtt_connection'), 'data_freshness':v.get('data_freshness'), 'clean_start_block_reason':self.live.clean_start_block_reason(), 'maps_enabled':self.live.maps_enabled,
                 'station_controls_enabled':self.live.station_controls_enabled,
                 'preferences_enabled':self.live.preferences_enabled,
+                'freo_z_ultra_trial_enabled': self.live.z_ultra_trial_enabled,
                 'settings_enabled':self.live.settings_enabled, 'settings_entities':self._settings_entities(),
                 'card_buttons':self._card_buttons(),
                 'active_job':self.live.active_job_info(), 'current_job_room':self.live.current_job_room(),
@@ -189,6 +190,15 @@ class NarwalCloudVacuum(StateVacuumEntity):
         await self.live.async_start_clean(rooms,expected_map_id=ids[0][0])
 
     async def async_send_command(self,command,params=None,**kwargs):
+        if command == OPTION_Z_ULTRA_TRIAL:
+            if (not isinstance(params, dict)
+                    or set(params) != {'map_id', 'room_id', 'fan', 'humidity', 'experimental_confirmed'}
+                    or params['experimental_confirmed'] is not True):
+                raise ServiceValidationError('Supply map_id, room_id, fan, humidity and experimental_confirmed: true.')
+            return await self.live.async_start_clean(
+                [params['room_id']], 'Vacuum then mop', params['fan'], params['humidity'],
+                expected_map_id=params['map_id'], z_ultra_trial=True,
+            )
         if command == 'refresh_cleaning_history':
             if params not in (None, {}): raise ServiceValidationError('No parameters expected.')
             if not self.live.native_history: raise ServiceValidationError('Enable cleaning history first.')

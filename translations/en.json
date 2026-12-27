@@ -39,6 +39,7 @@
           "vacuum_controls": "Enable experimental vacuum controls",
           "station_controls": "Enable experimental base station controls",
           "cleaning_preferences": "Enable experimental cleaning preferences",
+          "freo_z_ultra_room_trial": "Enable experimental Freo Z Ultra single-room start via vacuum.send_command (unverified)",
           "maintenance_resets": "Enable experimental maintenance reset buttons",
           "map_controls": "Enable experimental map and room cleaning",
           "local_history": "Enable cleaning history (cloud and local fallback)",

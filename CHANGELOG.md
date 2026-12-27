@@ -1,3 +1,9 @@
+## v0.28.14 - Freo Z Ultra recognition and single-room trial
+
+- Recognizes product ID `hEA7OEshlx`. The Suction level and Mop humidity sensors expose the app labels confirmed in [issue #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8113097030). Standard suction is awaiting a live reading. The tester confirmed that reseating the station bag resolved result 27.
+- Adds an [experimental single-room action](docs/features.md#freo-z-ultra-single-room-trial) for Vacuum then mop. It requires the model-specific option and explicit confirmation for each command. This command has only been tested offline. Regular Start still resumes a paused task. Scheduled plans, zones and live preference writes remain unavailable on this model.
+- Update through HACS and restart Home Assistant. Existing installations will not enable the trial automatically.
+
 ## v0.28.13 - Verify experimental replacement resets against the cloud
 
 - The Dust Bin Filter, Side Brush, Main/Roller Brush and Station Bag buttons now send a packed replacement ID once. Only one replacement can be in progress. These commands still need verification on Flow 2 hardware.

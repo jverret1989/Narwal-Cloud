@@ -1,0 +1,145 @@
+"""Run with python -I tests/freo_z_checks.py. No broker or device required."""
+from pathlib import Path
+import sys
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from reset_checks import HAError, LiveSensor, LiveStatus, SPECS, stub
+
+stub("homeassistant.components.vacuum", StateVacuumEntity=object,
+     VacuumActivity=str, VacuumEntityFeature=MagicMock())
+from integration.advanced_protocol import START_TOPIC, start_payload
+from integration.cleaning_profile import (
+    FLOW2_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID,
+    cleaning_profile, validate_cleaning,
+)
+from integration.const import OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_Z_ULTRA_TRIAL
+from integration.vacuum import NarwalCloudVacuum
+
+
+class FreoZChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_option_visibility_and_dependencies(self):
+        class Flow:
+            def __init_subclass__(cls, **kwargs):
+                pass
+
+        stub("voluptuous", Schema=lambda fields: fields,
+             Required=lambda key, default: key, Optional=lambda key, default: key)
+        import homeassistant
+        from homeassistant import helpers
+        homeassistant.config_entries = NS(ConfigFlow=Flow, OptionsFlow=Flow)
+        helpers.selector = MagicMock()
+        from integration.config_flow import NarwalMaintenanceOptionsFlow
+        from integration.const import OPTION_REFRESH_MINUTES, OPTION_LIVE_STATUS, OPTION_ROOM_OVERRIDES
+        flow = NarwalMaintenanceOptionsFlow()
+        flow.async_show_form = lambda **kw: kw["data_schema"]
+        flow.async_create_entry = lambda **kw: kw["data"]
+        for product in (FLOW2_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID):
+            flow.config_entry = NS(data={"product_id": product}, options={})
+            fields = await flow.async_step_init()
+            supported = product == FREO_Z_ULTRA_PRODUCT_ID
+            self.assertEqual(OPTION_Z_ULTRA_TRIAL in fields, supported)
+            params = {key: True for key in fields}
+            params.update({OPTION_ROOM_OVERRIDES: "{}", OPTION_REFRESH_MINUTES: 60})
+            saved = await flow.async_step_init(params)
+            self.assertEqual(saved.get(OPTION_Z_ULTRA_TRIAL, False), supported)
+            for key in (OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_LIVE_STATUS, OPTION_Z_ULTRA_TRIAL):
+                saved = await flow.async_step_init({**params, key: False})
+                self.assertFalse(saved.get(OPTION_Z_ULTRA_TRIAL, False))
+
+    def robot(self, product=FREO_Z_ULTRA_PRODUCT_ID, enabled=True, **overrides):
+        options = {OPTION_MAP: True, OPTION_VACUUM_CONTROLS: True,
+                   OPTION_Z_ULTRA_TRIAL: enabled, **overrides}
+        c = NS(client=NS(region="eu"), product_id=product, device_id="test", device_name="demo")
+        with patch("integration.live.Store"):
+            c.live = live = LiveStatus(Mock(), NS(options=options, entry_id="test"), c)
+        self.base = {"robot_task_status_fields": {"1": [1]}, "station_contact_code": 2,
+                     "map_id": 7, "clean_water_tank_code": 1, "dirty_water_tank_code": 1}
+        self.map = {"map_id": 7, "rooms": {8: "demo", 9: "other"}, "blocked": []}
+        live._exchange = AsyncMock(return_value={"result_code": 1, "base_status": self.base})
+        live._fetch_map_locked = AsyncMock(return_value=self.map)
+        live.notify = Mock()
+        self.live = live
+        self.vacuum = NarwalCloudVacuum(c)
+
+    async def trial(self, **changes):
+        params = {"map_id": 7, "room_id": 8, "fan": 3, "humidity": 1,
+                  "experimental_confirmed": True, **changes}
+        await self.vacuum.async_send_command(OPTION_Z_ULTRA_TRIAL, params)
+
+    def writes(self):
+        return [c.args[1] for c in self.live._exchange.await_args_list if c.args[0] == START_TOPIC]
+
+    async def test_read_only_labels(self):
+        self.robot(enabled=False)
+        self.assertEqual(self.live.profile.cleaning()["name"], "Freo Z Ultra")
+        for key, labels in (("fan_level", {1: "Noise Reduction", 2: None, 3: "Turbo", 4: "Max"}),
+                            ("mop_humidity", {1: "Slightly dry", 2: "Standard", 3: "High"})):
+            sensor = LiveSensor(self.live.coordinator, *next(s for s in SPECS if s[0] == key))
+            self.live.values = lambda: {key: "reported", "data_freshness": "fresh", "last_status_update": None}
+            for code, expected in labels.items():
+                self.live.base[key + "_code"] = code
+                attrs = sensor.extra_state_attributes
+                self.assertEqual(attrs["raw_code"], code)
+                self.assertEqual(attrs["app_label"], expected)
+                self.assertNotIn("flow_2_app_label", attrs)
+
+    async def test_opt_in_and_product_guards(self):
+        for product in (FLOW2_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, "hea7oeshLX", "unknown"):
+            self.robot(product)
+            with self.assertRaises(HAError):
+                await self.trial()
+            self.live._exchange.assert_not_awaited()
+        for options in ({"enabled": False}, {OPTION_MAP: False}, {OPTION_VACUUM_CONTROLS: False}):
+            self.robot(**options)
+            with self.assertRaises(HAError):
+                await self.trial()
+            self.live._exchange.assert_not_awaited()
+
+    async def test_confirmed_combinations(self):
+        for fan, humidity in ((3, 1), (4, 2), (1, 3)):
+            self.robot()
+            await self.trial(fan=fan, humidity=humidity)
+            self.assertEqual(self.writes(), [start_payload(self.map, [8], "Vacuum then mop", fan, humidity, 1)])
+            self.assertEqual(self.live._exchange.await_count, 3)
+
+    async def test_reject_ambiguous_and_unobserved_inputs(self):
+        self.robot()
+        for params in ({"experimental_confirmed": 1}, {"passes": 2}, {"room_id": True},
+                       {"map_id": 0}, {"fan": 2}, {"fan": 4}, {"humidity": True}, {"room_id": [8, 9]}):
+            with self.assertRaises(HAError):
+                await self.trial(**params)
+        self.live._exchange.assert_not_awaited()
+
+    async def test_fresh_map_tanks_and_dock(self):
+        for change in ({"station_contact_code": 1}, {"clean_water_tank_code": 2},
+                       {"dirty_water_tank_code": None}, {"map_id": 99}, {"parallel_task_unknown": True}):
+            self.robot()
+            self.base.update(change)
+            with self.assertRaises(HAError):
+                await self.trial()
+            self.assertFalse(self.writes())
+        self.robot()
+        self.map["blocked"] = [8]
+        for params in ({}, {"map_id": 2}, {"room_id": 10}):
+            with self.assertRaises(HAError):
+                await self.trial(**params)
+        self.assertFalse(self.writes())
+
+    async def test_normal_starts_remain_locked(self):
+        self.robot()
+        self.live.async_control = AsyncMock()
+        await self.live.async_start_or_resume()
+        self.live.async_control.assert_awaited_once_with("resume")
+        with self.assertRaises(HAError):
+            await self.live.async_start_clean([8], "Vacuum then mop", 3, 1)
+        with self.assertRaises(ValueError):
+            validate_cleaning(self.live.profile.cleaning(), "Vacuum then mop", 3, 1, 1)
+        self.live._exchange.assert_not_awaited()
+        validate_cleaning(cleaning_profile(FLOW2_PRODUCT_ID), "Vacuum then mop", 2, 1, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

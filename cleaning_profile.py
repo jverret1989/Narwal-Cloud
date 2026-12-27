@@ -8,6 +8,9 @@ from copy import deepcopy
 
 FLOW2_PRODUCT_ID = 'iSuVlI1If2'
 FREO_X_ULTRA_PRODUCT_ID = 'EHf6cRNRGT'
+FREO_Z_ULTRA_PRODUCT_ID = 'hEA7OEshlx'
+# Issue #4, EU firmware v01.13.11.02. Readings are not proof of command support.
+Z_ULTRA_PAIRS = frozenset({(3, 1), (4, 2), (1, 3)})
 
 PROFILES = {
     FLOW2_PRODUCT_ID: {
@@ -27,6 +30,14 @@ UNKNOWN = {'name': 'Unrecognized model', 'status': 'unverified',
            'configured_cleaning': False, 'modes': [], 'fan': [], 'humidity': [],
            'passes': [], 'precision': [], 'individual_rooms': False,
            'zone': False, 'smart_clean': False, 'legacy_fan_codes': [], 'experimental': []}
+
+
+PROFILES[FREO_Z_ULTRA_PRODUCT_ID] = {
+    **UNKNOWN, 'name': 'Freo Z Ultra', 'status': 'community-tested reads',
+    'fan': [[1, 'Noise Reduction'], [3, 'Turbo'], [4, 'Max']],
+    'humidity': [[1, 'Slightly dry'], [2, 'Standard'], [3, 'High']],
+    'experimental': ['freo_z_ultra_room_trial'],
+}
 
 
 def cleaning_profile(product_id, flags=None):

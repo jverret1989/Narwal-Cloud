@@ -2,13 +2,45 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.28.13. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.28.14. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
 Enable live MQTT status. Battery, charge state, station contact, robot and station activity, tank and bag status, reported suction/humidity, cleaning area/time/progress, drying timers and error codes are exposed when reported and recognized. Connection health and data freshness distinguish live readings from cached or unavailable readings. Missing/unknown fields are not interpreted as normal. The station bag code is not a reliable replacement indicator on the development Flow 2; use the timed consumable and physical inspection as well.
 
 The card header displays battery, charging and current activity. Active or paused cleaning shows metrics; idle and docking hide them. Drying progress remains in the activity header. Some firmware omits timers, in which case progress is unavailable rather than fabricated.
+
+## Freo Z Ultra single-room trial
+
+Product ID `hEA7OEshlx` is recognized automatically. In **Developer Tools → States**, check the `app_label` and `raw_code` attributes on **Suction level** and **Mop humidity**. The existing state names stay unchanged. [Three app-started Custom runs](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8113097030) on EU firmware v01.13.11.02 confirmed these combinations.
+
+| Suction | fan | Mop humidity | humidity |
+| --- | --- | --- | --- |
+| Turbo | 3 | Slightly dry | 1 |
+| Max | 4 | Standard | 2 |
+| Noise Reduction | 1 | High | 3 |
+
+Standard suction remains unconfirmed. Its app label is left blank. The app offers Vacuum and mop, Vacuum then mop, Vacuum, Mop, room customization and one to three cycles. **The trial requests only one pass of Vacuum then mop in one room.** It uses an experimental command derived from Flow 2. The observed readings do not establish how this model will act on that command.
+
+1. In the integration options enable live MQTT status, experimental vacuum controls, map and room cleaning, and the Freo Z Ultra single-room trial. The trial is off by default and appears only for this product ID.
+2. Wait for the robot to be idle and docked with both tanks normal. Check the current vacuum entity’s `map_id` and `rooms` attributes. Pick one eligible room suitable for mopping.
+3. In **Developer Tools → Actions**, replace the example entity, map ID and room ID below with your own. Choose a pair from the table. Running the action can start the robot immediately. Supervise it and stop it if the room or mode is wrong.
+
+```yaml
+action: vacuum.send_command
+target:
+  entity_id: vacuum.example_cloud_vacuum
+data:
+  command: freo_z_ultra_room_trial
+  params:
+    map_id: 7
+    room_id: 8
+    fan: 3
+    humidity: 1
+    experimental_confirmed: true
+```
+
+The integration checks the current map and robot status before sending a single start. If the command times out, check the robot before taking any further action. An acknowledgement alone does not confirm the selected room or preferences. Record the actual room match, mode and active readings without sharing maps or account identifiers. Turn off the trial option when finished. The standard Start button remains resume-only. Plans, full-home starts, zones and preference selectors stay locked on this model.
 
 ## Maps
 
