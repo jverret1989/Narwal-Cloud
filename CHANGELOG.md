@@ -1,3 +1,11 @@
+## v0.28.20 - Live cleaning metrics and map trail recovery (card v0.23.11)
+
+- Area, elapsed time and progress now expire independently after 120 seconds. Partial status messages no longer erase other recent readings during the same clean.
+- When the native path stalls or has no usable segments, the live map can show observed robot positions instead. The native trail returns when it advances. Positions are not used to estimate cleaned area or progress.
+- **Connection health** now shows working status and position ages, recent field names, message counts, trail point counts and decoding errors.
+
+Update through HACS, restart Home Assistant and refresh the dashboard. The bundled card stays at v0.23.11. During a normal clean, check that the path follows the robot and Area, Time and Progress update. These changes passed offline replay tests and still need confirmation on a physical Flow 2.
+
 ## v0.28.19 - Clear a paused cleaning job at the dock (card v0.23.11)
 
 - On the Clean tab, a paused, docked robot with fresh status and stop support offers **Resume** and **Clear paused job**. Clearing ends the job permanently after confirmation. The integration checks the robot again before sending one stop, without a return-to-base request.

@@ -121,6 +121,7 @@ class LiveStatus:
         self.base_confirmed = False
         self.base = {}
         self.working = {}
+        self._work_seen = {}
         self.base_at = self.work_at = 0.0
         self.pending = None
         self.subscriptions = set()
@@ -170,6 +171,7 @@ class LiveStatus:
         self.display_position = None
         self.display_trail = []
         self.native_trail = NativeTrail()
+        self._native_advanced_at = 0.0
         self.display_at = 0.0
         self.display_stamp = None
         self.display_room = None
@@ -316,11 +318,22 @@ class LiveStatus:
                 except HomeAssistantError:
                     pass  # retain last successful saved list
 
+    def _clear_working(self):
+        self.working.clear()
+        self._work_seen.clear()
+        self.work_at = 0.0
+
+    def _fresh_working(self, now):
+        # Each field expires independently. Room-only messages must not renew
+        # the age of an earlier area, timer or progress sample.
+        return {key: value for key, value in self.working.items()
+                if now - self._work_seen[key] <= WORK_MAX_AGE}
+
     def _history_observe(self):
         if not self.history_enabled or not self.base_is_fresh():
             return
         # Do not interpret a previous task's working telemetry as a new session.
-        working = self.working if self.work_at and time.monotonic()-self.work_at<=WORK_MAX_AGE else {}
+        working = self._fresh_working(time.monotonic())
         if self.history.observe(self.base, working, datetime.now(timezone.utc)):
             last = self.history.records[-1]
             if self.map_cache and self._history_map_pending and self._history_map_pending[0] == last['started_at']:
@@ -546,7 +559,7 @@ class LiveStatus:
             self.disconnects += 1
         self.connected = success
         self.setup_failed = not success
-        self.working, self.work_at = {}, 0.0
+        self._clear_working()
         self._active_job = None  # Task identity cannot be confirmed across a reconnect.
         self._clear_robot_job()
         self.connected_at = None
@@ -643,7 +656,13 @@ class LiveStatus:
             if topic == TOPICS[1]:
                 if not any(key != 'field_numbers' for key in data):
                     return
-                self.working, self.work_at = data, now
+                if task_code(self.base, 1) not in ACTIVE_TASKS:
+                    self._clear_working()
+                for key, value in data.items():
+                    if key != "field_numbers":
+                        self.working[key] = value
+                        self._work_seen[key] = now
+                self.work_at = now
             else:
                 if not any(key in data for key in ('battery_percentage','robot_task_status_fields','station_contact_code','clean_water_tank_code','dirty_water_tank_code','charging_status_code','fan_level_code','mop_humidity_code')):
                     return
@@ -676,7 +695,10 @@ class LiveStatus:
             pos=project(data['position'], self.display_grid, self.map_snapshot.get('vector_map'))
             if pos is None: return
             self.display_position=pos
+            previous = self.native_trail.points
             self.native_trail.update(data['trajectory'])
+            if self.native_trail.points and (not previous or self.native_trail.points[-1] != previous[-1]):
+                self._native_advanced_at = now
             if self.display_at and now-self.display_at>10 and self.display_trail and self.display_trail[-1] is not None: self.display_trail.append(None)
             if not self.display_trail or pos!=self.display_trail[-1]: self.display_trail=(self.display_trail+[pos])[-600:]
             self.display_room=data['room'] if data['room'] in self.map_snapshot['rooms'] else None
@@ -693,15 +715,24 @@ class LiveStatus:
             return None
         fresh = self.display_at and time.monotonic()-self.display_at<=15
         native = self.native_trail.points
-        if not fresh and not native:
+        if not fresh and not native and len(self.display_trail) < 2:
             return None
+        # A stalled native window must not hide continuing position updates.
+        # Keep the original path for recovery. Never join the two data sources.
+        if native and len(self.display_trail) >= 2 and self.display_at - self._native_advanced_at > 15:
+            native = []
         if native:
             vector = self.map_snapshot.get('vector_map')
             cached = self._trail_projection
             if cached is None or cached[0] is not native or cached[1] is not self.display_grid or cached[2] is not vector:
-                cached = (native, self.display_grid, vector, [project(p,self.display_grid,vector) for p in native])
+                projected = [project(p,self.display_grid,vector) for p in native]
+                drawable = any(a and b and a != b for a, b in zip(projected, projected[1:]))
+                cached = (native, self.display_grid, vector, projected, drawable)
                 self._trail_projection = cached
             trail = cached[3]
+            if not cached[4] and len(self.display_trail) >= 2:
+                native = []
+                trail = self.display_trail
         else:
             self._trail_projection = None
             trail = self.display_trail
@@ -711,8 +742,12 @@ class LiveStatus:
                 'trajectory_recovered':bool(native and self.native_trail.recovered)}
 
     def _store_base(self, data):
-        if self.base and any(self.base.get('robot_task_status_fields', {}).get(key) != data.get('robot_task_status_fields', {}).get(key) for key in ('1','12')):
-            self.working, self.work_at = {}, 0.0
+        task = task_code(data, 1)
+        if self.base and (
+            task != task_code(self.base, 1) or data.get('map_id') != self.base.get('map_id')
+            or (task not in ACTIVE_TASKS and task_code(data, 12) != task_code(self.base, 12))
+        ):
+            self._clear_working()
         if (self.history_enabled and self.map_cache and self.history.active and self.base_is_fresh()
                 and not self.map_cached and self.map_snapshot and self.base.get('map_id') == self.map_snapshot['map_id']
                 and task_code(self.base, 1) in (*ACTIVE_TASKS, 10)
@@ -858,6 +893,15 @@ class LiveStatus:
                 'connection_failures': self.connection_failures, 'disconnects': self.disconnects, 'subscription_failures': self.subscription_failures,
                 'retained_messages_ignored': self.rejected_retained_messages,
                 'base_age_seconds': int(max(0, now-self.base_at)) if self.base_at else None,
+                'working_status_messages': self.message_counts[TOPICS[1]],
+                'working_age_seconds': int(now-self.work_at) if self.work_at else None,
+                'working_fields': sorted(self._fresh_working(now)),
+                'display_map_subscribed': self.display_subscribed,
+                'display_map_messages': self.display_count,
+                'live_position_age_seconds': int(now-self.display_at) if self.display_at else None,
+                'native_trail_points': len(self.native_trail.points),
+                'observed_trail_points': len(self.display_trail),
+                'decode_errors': self.decode_errors,
                 'cloud_read_retries': self.cloud.read_retries,
                 'status_requests': self.status_requests, 'failed_status_requests': self.status_failures,
                 'consecutive_status_failures': self.consecutive_status_failures,
@@ -1120,8 +1164,8 @@ class LiveStatus:
             return None
         overlay=self.display_overlay()
         room=(overlay or {}).get('room')
-        if room is None and self.work_at and time.monotonic()-self.work_at<=WORK_MAX_AGE:
-            room=self.working.get('cleaning_zone_id')
+        if room is None:
+            room=self._fresh_working(time.monotonic()).get('cleaning_zone_id')
         return room if room in self.map_snapshot['rooms'] else None
 
     def active_job_info(self):
@@ -1191,8 +1235,7 @@ class LiveStatus:
             trail = list(self.map_trail) if self.map_trail_key==key else []
             active = None
             if self.base_is_fresh() and self.base.get('map_id') == snapshot['map_id'] and task_code(self.base,1) in ACTIVE_TASKS:
-                if self.work_at and time.monotonic()-self.work_at<=WORK_MAX_AGE:
-                    active = self.working.get('cleaning_zone_id')
+                active = self._fresh_working(time.monotonic()).get('cleaning_zone_id')
                 pos = normalized(snapshot,snapshot.get('robot'))
                 if pos is not None and (not trail or pos != trail[-1]): trail.append(pos)
             trail = trail[-180:]
@@ -1650,7 +1693,7 @@ class LiveStatus:
                 self._clear_robot_job()
                 self.pending = None
                 # Keep bounded base cache across transient reconnects.
-                self.working, self.work_at = {}, 0.0
+                self._clear_working()
                 await self.hass.async_add_executor_job(self._open,client,BROKERS[self.cloud.region])
                 deadline = time.monotonic()+20
                 while not self.ready and not self.setup_failed and not self.stop_event.is_set() and time.monotonic()<deadline:
@@ -1702,7 +1745,7 @@ class LiveStatus:
                 self.connection_state = 'Disconnected'
                 self.connected_at = None
                 self.base_confirmed = False
-                self.working, self.work_at = {}, 0.0
+                self._clear_working()
                 self.native_trail.clear()
                 self._trail_projection = None
                 self.automation_events.disconnected()
@@ -1753,7 +1796,7 @@ class LiveStatus:
         # Do not use cached activity to fabricate live timer values. When the
         # connection is healthy, recognized inactive tasks still report zero.
         if fresh:
-            working = self.working if self.work_at and now-self.work_at<=WORK_MAX_AGE else {}
+            working = self._fresh_working(now)
             if self.profile.drying(self.capability_flags):
                 result.update(drying_values(self.base, working))
             result.update(cleaning_values(self.base, working))

@@ -2,13 +2,20 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.28.19. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.28.20. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
 Enable live MQTT status. Battery, charge state, station contact, robot and station activity, tank and bag status, reported suction/humidity, cleaning area/time/progress, drying timers and error codes are exposed when reported and recognized. Connection health and data freshness distinguish live readings from cached or unavailable readings. Missing/unknown fields are not interpreted as normal. The station bag code is not a reliable replacement indicator on the development Flow 2; use the timed consumable and physical inspection as well.
 
 The card header displays battery, charging and current activity. Active or paused cleaning shows metrics; idle and docking hide them. Drying progress remains in the activity header. Some firmware omits timers, in which case progress is unavailable rather than fabricated.
+
+### Troubleshooting live cleaning updates
+
+**Fresh** describes base status. If the robot moves but the path or metrics stop updating, open **Connection health** in Developer Tools → States. Compare two readings about 30 seconds apart during active cleaning.
+
+- For missing metrics, check `working_status_messages`, `working_age_seconds` and `working_fields`. The fields for area, time and progress are `cleaned_area_m2`, `elapsed_seconds` and `working_progress_raw`. Each reading expires after 120 seconds.
+- For a missing path, check that **Map layers → Cleaning trail** is enabled. Compare `display_map_subscribed`, `display_map_messages`, `live_position_age_seconds`, `native_trail_points`, `observed_trail_points` and `decode_errors`. A moving marker can come from position updates even if the native path is missing. Observed positions show movement only.
 
 ## Freo X Ultra room cleaning and Assist
 
