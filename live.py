@@ -26,8 +26,8 @@ from .filter_probe import INFO_TOPIC, compare, decode_attention, reply_shape, sn
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
 from .cleaning_profile import ROOM_TRIAL_PRODUCT_IDS, z_ultra_settings_allowed, validate_cleaning
-from .cleaning_profile import FREO_X_ULTRA_PRODUCT_ID, X_ULTRA_ROOM_MODES
-from .advanced_protocol import WASH_RIBS
+from .cleaning_profile import FLOW2_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, X_ULTRA_ROOM_MODES
+from .advanced_protocol import WASH_RIBS, blob
 from .polling import polling_policy, poll_due
 from .reliability import reconnect_delay, recover_silent_connection
 from .map_renderer import render, normalized, ACTIVE_TASKS
@@ -52,6 +52,8 @@ RESPONSE = REQUEST + '/response'
 POLL_SECONDS = 300
 BASE_MAX_AGE = 720
 WORK_MAX_AGE = 120
+PUBLISH_TOPIC = "common/active_robot_publish"
+METRIC_FIELDS = ("elapsed_seconds", "cleaned_area_m2", "working_progress_raw")
 BASE_CACHE_MAX_AGE = 1800
 
 
@@ -122,6 +124,12 @@ class LiveStatus:
         self.base = {}
         self.working = {}
         self._work_seen = {}
+        self._stream_started = None
+        self._stream_request_at = None
+        self._stream_misses = 0
+        self._stream_requests = 0
+        self._stream_result = "Not requested"
+        self._work_field_numbers = []
         self.base_at = self.work_at = 0.0
         self.pending = None
         self.subscriptions = set()
@@ -322,6 +330,8 @@ class LiveStatus:
         self.working.clear()
         self._work_seen.clear()
         self.work_at = 0.0
+        self._stream_started = None
+        self._work_field_numbers = []
 
     def _fresh_working(self, now):
         # Each field expires independently. Room-only messages must not renew
@@ -654,6 +664,7 @@ class LiveStatus:
                 data = decode_status(topic, payload)
             now = time.monotonic()
             if topic == TOPICS[1]:
+                self._work_field_numbers = data.get("field_numbers", [])[:32]
                 if not any(key != 'field_numbers' for key in data):
                     return
                 if task_code(self.base, 1) not in ACTIVE_TASKS:
@@ -663,6 +674,10 @@ class LiveStatus:
                         self.working[key] = value
                         self._work_seen[key] = now
                 self.work_at = now
+                if any(key in data for key in METRIC_FIELDS):
+                    self._stream_misses = 0
+                    if self._stream_request_at is not None:
+                        self._stream_result = "Metrics received"
             else:
                 if not any(key in data for key in ('battery_percentage','robot_task_status_fields','station_contact_code','clean_water_tank_code','dirty_water_tank_code','charging_status_code','fan_level_code','mop_humidity_code')):
                     return
@@ -896,6 +911,9 @@ class LiveStatus:
                 'working_status_messages': self.message_counts[TOPICS[1]],
                 'working_age_seconds': int(now-self.work_at) if self.work_at else None,
                 'working_fields': sorted(self._fresh_working(now)),
+                'working_field_numbers': self._work_field_numbers,
+                'stream_requests': self._stream_requests,
+                'stream_result': self._stream_result,
                 'display_map_subscribed': self.display_subscribed,
                 'display_map_messages': self.display_count,
                 'live_position_age_seconds': int(now-self.display_at) if self.display_at else None,
@@ -911,6 +929,44 @@ class LiveStatus:
                 'status_request_pending': self.pending is not None,
                 'command_channel_busy': self.control_lock.locked(), 'actions_in_flight':len(self._actions_in_flight),
                 'map_renders': self.map_renders, 'map_render_cache_hits': self.map_render_hits}
+
+    def _recover_cleaning_stream(self, now):
+        """Ask only an already-cleaning Flow 2 for a short telemetry stream."""
+        if (self.profile.product_id != FLOW2_PRODUCT_ID or not self.connected
+                or not self.base_is_fresh() or now - self.base_at > 15
+                or task_code(self.base, 1) not in ACTIVE_TASKS or task_code(self.base, 2) == 1
+                or self.base.get("station_contact_code") in (2, 3)
+                or self.stop_event.is_set()):
+            self._stream_started = None
+            return
+        if self._stream_started is None:
+            self._stream_started = now
+            return
+        # A room-only update is not evidence of a healthy metrics stream.
+        latest = max(self._work_seen.get(k, self._stream_started) for k in METRIC_FIELDS)
+        if (now - latest < 15 or self.control_lock.locked() or self.control_pending is not None
+                or self.pending is not None or not self.client):
+            return
+        backoff = min(300, 25 * 2 ** max(0, self._stream_misses - 1))
+        if self._stream_request_at is not None and now - self._stream_request_at < backoff:
+            return
+        self._stream_request_at = now
+        self._stream_misses = min(5, self._stream_misses + 1)
+        self._stream_requests += 1
+        # MQTT ActiveRobotPublish_Request durations in ms (nadavbau/narwal-integration).
+        durations = pb_int(1, 2000) + pb_int(3, 2000)
+        if self.map_auto and self.display_subscribed:
+            durations += pb_int(2, 2000)
+        body = blob(1, durations) + pb_int(2, 60000)
+        try:
+            props = Properties(PacketTypes.PUBLISH)
+            props.ResponseTopic = self.prefix + PUBLISH_TOPIC + "/response"
+            props.CorrelationData = pb_string(1, str(uuid.uuid4())) + pb_int(3, 0) + pb_int(4, int(time.time()*1000))
+            result = self.client.publish(self.prefix + PUBLISH_TOPIC,
+                                         auth_frame(self.cloud.user_uuid) + body, qos=0, properties=props)
+            self._stream_result = "Requested" if result.rc == mqtt.MQTT_ERR_SUCCESS else "Send failed"
+        except (ValueError, TypeError, OSError, RuntimeError):
+            self._stream_result = "Send failed"
 
     def _request(self):
         correlation = pb_string(1,str(uuid.uuid4())) + pb_int(3,0) + pb_int(4,int(time.time()*1000))
@@ -1721,6 +1777,7 @@ class LiveStatus:
                         self.silent_recoveries += 1
                         self.last_error = 'Attempting recovery after prolonged status silence'
                         break
+                    self._recover_cleaning_stream(now)
                     _, interval = polling_policy(self.base, self.consecutive_status_failures)
                     if poll_due(now, self.last_request, self.base_at if self.base_confirmed else 0, interval, self.pending, self.control_lock.locked()):
                         self._request()

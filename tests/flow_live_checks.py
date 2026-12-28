@@ -3,12 +3,13 @@ import struct
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import freo_z_checks as harness
 from integration.advanced_protocol import blob, pb_int
-from integration.live import DISPLAY_TOPIC, TOPICS
+from integration.live import DISPLAY_TOPIC, PUBLISH_TOPIC, TOPICS
+from integration.live_protocol import fields, unframe
 
 
 def number(field, value):
@@ -31,6 +32,109 @@ class FlowLiveChecks(unittest.IsolatedAsyncioTestCase):
 
     def work(self, data):
         self.live._message(self.live.client, TOPICS[1], data, None)
+
+    def stream_setup(self):
+        self.enterContext(patch("integration.live.PacketTypes", PUBLISH=3))
+        self.enterContext(patch("integration.live.mqtt.MQTT_ERR_SUCCESS", 0, create=True))
+        self.live.cloud.user_uuid = "fixture"
+        self.live.client = Mock()
+        self.live.client.publish.return_value.rc = 0
+        self.live.display_subscribed = True
+        self.live._recover_cleaning_stream(100)
+
+    def tick(self, now):
+        self.clock.monotonic.return_value = now
+        self.live._store_base(self.base)
+        self.live._recover_cleaning_stream(now)
+
+    def test_missing_metrics_recovery_and_backoff(self):
+        self.stream_setup()
+        self.tick(110)
+        self.work(pb_int(6, 8))
+        self.live.client.publish.assert_not_called()
+        self.tick(115)
+        topic, data = self.live.client.publish.call_args.args
+        self.assertEqual(topic, self.live.prefix + PUBLISH_TOPIC)
+        request = fields(unframe(data))
+        self.assertEqual(request[2], [(0, 60000)])
+        self.assertEqual(fields(request[1][0][1]), {i: [(0, 2000)] for i in (1, 2, 3)})
+        self.tick(135)
+        self.assertEqual(self.live.client.publish.call_count, 1)
+        self.tick(140)
+        self.tick(165)
+        self.assertEqual(self.live.client.publish.call_count, 2)
+        self.work(number(1, .35) + number(2, 20) + pb_int(3, 900) + pb_int(6, 9))
+        self.tick(175)
+        self.assertEqual(self.live.client.publish.call_count, 2)
+        self.assertEqual(self.live.current_job_room(), 9)
+        self.assertEqual(self.live.values()["cleaning_progress"], 35)
+        self.assertEqual(self.live._stream_result, "Metrics received")
+
+    def test_fresh_poll_with_both_live_feeds_stalled(self):
+        self.stream_setup()
+        live = self.live
+        live.cloud.auth_state, live.cloud.last_auth_at = "Authenticated", None
+        live.cloud.auth_failures = live.cloud.read_retries = 0
+        for _ in range(27):
+            self.work(number(1, .12) + number(2, 4) + pb_int(3, 131) + pb_int(6, 8))
+            self.pose(20)
+        live.native_trail.points = [(20, 30), (21, 30)] * 1373
+        self.tick(1194)
+        health = live.connection_health()
+        self.assertEqual(health["base_age_seconds"], 0)
+        for key in ("working_status_messages", "display_map_messages"):
+            self.assertEqual(health[key], 27)
+        for key in ("working_age_seconds", "live_position_age_seconds"):
+            self.assertEqual(health[key], 1094)
+        self.assertEqual(health["working_fields"], [])
+        self.assertEqual(len(live.display_overlay()["trail"]), 2746)
+        self.assertIsNone(live.current_job_room())
+        self.assertNotIn("cleaning_elapsed", live.values())
+        live.client.publish.assert_called_once()
+        topic, data = live.client.publish.call_args.args
+        self.assertEqual(topic, live.prefix + PUBLISH_TOPIC)
+        self.assertEqual(set(fields(fields(unframe(data))[1][0][1])), {1, 2, 3})
+        self.work(number(1, .8) + number(2, 44) + pb_int(3, 1225) + pb_int(6, 9))
+        self.pose(33)
+        self.assertEqual(live.current_job_room(), 9)
+        self.assertEqual(live.values()["cleaning_progress"], 80)
+        self.assertEqual(live.connection_health()["live_position_age_seconds"], 0)
+
+    def test_no_map_request_when_auto_refresh_is_off(self):
+        self.live.map_auto = False
+        self.stream_setup()
+        self.tick(115)
+        self.live.client.publish.assert_called_once()
+        _, data = self.live.client.publish.call_args.args
+        self.assertEqual(set(fields(fields(unframe(data))[1][0][1])), {1, 3})
+
+    def test_healthy_metrics_need_no_recovery(self):
+        self.stream_setup()
+        for now in range(110, 190, 10):
+            self.tick(now)
+            self.work(pb_int(3, now))
+        self.live.client.publish.assert_not_called()
+
+    def test_recovery_guards(self):
+        self.stream_setup()
+        self.live._recover_cleaning_stream(130)  # stale base
+        for status in ({"1": [1]}, {"1": [5], "2": [1]}, {"1": [10]}):
+            self.base["robot_task_status_fields"] = status
+            self.tick(140)
+            self.tick(160)
+        self.base["robot_task_status_fields"] = {"1": [5]}
+        self.base["station_contact_code"] = 2
+        self.tick(180)
+        self.tick(205)
+        self.base["station_contact_code"] = 1
+        self.tick(210)
+        self.live.pending = b"busy"
+        self.tick(230)
+        self.live.pending = None
+        self.live.profile.product_id = "other"
+        self.tick(240)
+        self.tick(265)
+        self.live.client.publish.assert_not_called()
 
     def pose(self, x, path=b""):
         data = blob(1, blob(1, number(1, x) + number(2, 30)))

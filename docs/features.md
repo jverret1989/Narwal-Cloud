@@ -2,7 +2,7 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.28.20. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.28.21. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
@@ -11,6 +11,10 @@ Enable live MQTT status. Battery, charge state, station contact, robot and stati
 The card header displays battery, charging and current activity. Active or paused cleaning shows metrics; idle and docking hide them. Drying progress remains in the activity header. Some firmware omits timers, in which case progress is unavailable rather than fabricated.
 
 ### Troubleshooting live cleaning updates
+
+On Flow 2, after 15 seconds without a cleaning metric during an active clean, HA can request a 60-second stream of status updates. The request includes position updates only when automatic map refresh and the display map subscription are active. Recovery waits while commands are in progress and backs off up to five minutes if metrics stay missing.
+
+Check `stream_requests` and `stream_result` under **Connection health**. **Requested** means the MQTT client accepted the request for sending. **Metrics received** means at least one cleaning metric arrived afterward. Check the individual readings and position age to verify both feeds. **Send failed** indicates a local send problem. The `working_field_numbers` list helps diagnose unrecognized messages without sharing raw packets.
 
 **Fresh** describes base status. If the robot moves but the path or metrics stop updating, open **Connection health** in Developer Tools → States. Compare two readings about 30 seconds apart during active cleaning.
 

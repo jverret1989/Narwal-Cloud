@@ -1,3 +1,11 @@
+## v0.28.21 - Flow 2 live telemetry recovery (card v0.23.11)
+
+- During active Flow 2 cleaning, the integration requests fresh telemetry after 15 seconds without area, elapsed time or progress updates. It also requests live positions when automatic map refresh is enabled and the map subscription is active.
+- Requests back off if metrics stay missing. Recovery sends no cleaning, docking or reset commands.
+- **Connection health** now includes `stream_requests`, `stream_result` and `working_field_numbers`. A request alone does not confirm recovery.
+
+Update through HACS, restart Home Assistant and refresh the dashboard. During a normal clean, watch Area, Time, Progress, the robot marker and the current room for several minutes. Tested with offline replays. Physical Flow 2 verification is pending.
+
 ## v0.28.20 - Live cleaning metrics and map trail recovery (card v0.23.11)
 
 - Area, elapsed time and progress now expire independently after 120 seconds. Partial status messages no longer erase other recent readings during the same clean.
