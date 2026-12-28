@@ -113,4 +113,13 @@ a.station_contact='Charging contact';card._render();
 assert(find('Clear paused job'));
 a.data_freshness='Cached';card._render();
 assert(!find('Clear paused job'));
-console.log('Freo X and Z Ultra card checks passed');
+card._hass.states['vacuum.test'].state='cleaning';
+Object.assign(a,{data_freshness:'Fresh',robot_activity:'Vacuum and mop',active_job:{map_id:1,rooms:[2]},
+  current_job_room:2,last_known_room:true,cleaning_progress:46,cleaning_elapsed:865,cleaning_area:11,
+  last_known_cleaning_fields:['cleaning_area','cleaning_elapsed','cleaning_progress']});
+card._render();
+for(const label of ['Area · Last known','Time · Last known','Progress · Last known','Last known room','46%'])assert(find(label),label);
+a.last_known_room=false;a.last_known_cleaning_fields=['cleaning_area'];card._render();
+assert(find('Current room')&&find('Area · Last known')&&find('Progress'));
+assert(!find('Time · Last known'));
+console.log('Freo X, Z Ultra and Flow 2 card checks passed');

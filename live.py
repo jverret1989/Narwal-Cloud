@@ -123,12 +123,15 @@ class LiveStatus:
         self.base_confirmed = False
         self.base = {}
         self.working = {}
+        self._dock_values = {}
+        self._dock_room = None
         self._work_seen = {}
         self._stream_started = None
         self._stream_request_at = None
         self._stream_misses = 0
         self._stream_requests = 0
         self._stream_result = "Not requested"
+        self._stream_check = "Waiting for status"
         self._work_field_numbers = []
         self.base_at = self.work_at = 0.0
         self.pending = None
@@ -327,6 +330,10 @@ class LiveStatus:
                     pass  # retain last successful saved list
 
     def _clear_working(self):
+        self._dock_values.clear()
+        self._dock_room = None
+        self._stream_request_at = None
+        self._stream_misses = 0
         self.working.clear()
         self._work_seen.clear()
         self.work_at = 0.0
@@ -338,6 +345,26 @@ class LiveStatus:
         # the age of an earlier area, timer or progress sample.
         return {key: value for key, value in self.working.items()
                 if now - self._work_seen[key] <= WORK_MAX_AGE}
+
+    def _cleaning_at_station(self):
+        return (self.profile.product_id == FLOW2_PRODUCT_ID
+                and task_code(self.base, 1) in ACTIVE_TASKS
+                and self.base.get("station_contact_code") in (2, 3))
+
+    def _remember_dock_readings(self):
+        # Presentation only. Never renew timestamps, history or pass evidence.
+        if not self.base.get("map_id") or not self._cleaning_at_station():
+            return
+        readings = cleaning_values(self.base, self.working)
+        for key in ("cleaning_area", "cleaning_elapsed", "cleaning_progress"):
+            if key in readings:
+                self._dock_values[key] = readings[key]
+        if self.map_snapshot and self.base["map_id"] == self.map_snapshot["map_id"]:
+            room = self.working.get("cleaning_zone_id")
+            if room in self.map_snapshot["rooms"]:
+                self._dock_room = room
+            elif self.display_at and self.display_room in self.map_snapshot["rooms"]:
+                self._dock_room = self.display_room
 
     def _history_observe(self):
         if not self.history_enabled or not self.base_is_fresh():
@@ -674,6 +701,13 @@ class LiveStatus:
                         self.working[key] = value
                         self._work_seen[key] = now
                 self.work_at = now
+                if self._cleaning_at_station():
+                    self._remember_dock_readings()
+                else:
+                    for key in cleaning_values(self.base, data):
+                        self._dock_values.pop(key, None)
+                    if data.get("cleaning_zone_id"):
+                        self._dock_room = None
                 if any(key in data for key in METRIC_FIELDS):
                     self._stream_misses = 0
                     if self._stream_request_at is not None:
@@ -682,6 +716,10 @@ class LiveStatus:
                 if not any(key in data for key in ('battery_percentage','robot_task_status_fields','station_contact_code','clean_water_tank_code','dirty_water_tank_code','charging_status_code','fan_level_code','mop_humidity_code')):
                     return
                 self._store_base(data)
+                # A pending poll can block the periodic check. Recheck once
+                # its matching reply has supplied a fresh task and contact state.
+                if topic == RESPONSE:
+                    self._recover_cleaning_stream(time.monotonic())
                 return  # _store_base already observes and notifies
             self._history_observe()
             self.last_message = datetime.now(timezone.utc).isoformat()
@@ -717,6 +755,8 @@ class LiveStatus:
             if self.display_at and now-self.display_at>10 and self.display_trail and self.display_trail[-1] is not None: self.display_trail.append(None)
             if not self.display_trail or pos!=self.display_trail[-1]: self.display_trail=(self.display_trail+[pos])[-600:]
             self.display_room=data['room'] if data['room'] in self.map_snapshot['rooms'] else None
+            if self.display_room is not None and not self._cleaning_at_station():
+                self._dock_room = None
             self.display_at=now
             self.display_stamp=data['timestamp']
             self._notify_map()
@@ -734,7 +774,8 @@ class LiveStatus:
             return None
         # A stalled native window must not hide continuing position updates.
         # Keep the original path for recovery. Never join the two data sources.
-        if native and len(self.display_trail) >= 2 and self.display_at - self._native_advanced_at > 15:
+        if (native and not self._cleaning_at_station() and len(self.display_trail) >= 2
+                and self.display_at - self._native_advanced_at > 15):
             native = []
         if native:
             vector = self.map_snapshot.get('vector_map')
@@ -752,7 +793,7 @@ class LiveStatus:
             self._trail_projection = None
             trail = self.display_trail
         return {'position':self.display_position if fresh else None, 'trail':trail,
-                'room':self.display_room if fresh else None,
+                'room':self.display_room if fresh and not self._cleaning_at_station() else None,
                 'trajectory_source':'native' if native else 'observed',
                 'trajectory_recovered':bool(native and self.native_trail.recovered)}
 
@@ -780,6 +821,7 @@ class LiveStatus:
             self.display_stamp = None
         self._observe_active_job(data)
         self.base, self.base_at = data, time.monotonic()
+        self._remember_dock_readings()
         self.base_confirmed = True
         self.consecutive_status_failures = 0
         self.silent_recovery_attempted = False
@@ -914,6 +956,11 @@ class LiveStatus:
                 'working_field_numbers': self._work_field_numbers,
                 'stream_requests': self._stream_requests,
                 'stream_result': self._stream_result,
+                'stream_last_check': self._stream_check,
+                'robot_task_code': task_code(self.base, 1),
+                'station_contact_code': self.base.get('station_contact_code'),
+                'map_image_available': bool(self.map_png),
+                'map_error': self.map_error,
                 'display_map_subscribed': self.display_subscribed,
                 'display_map_messages': self.display_count,
                 'live_position_age_seconds': int(now-self.display_at) if self.display_at else None,
@@ -932,24 +979,43 @@ class LiveStatus:
 
     def _recover_cleaning_stream(self, now):
         """Ask only an already-cleaning Flow 2 for a short telemetry stream."""
-        if (self.profile.product_id != FLOW2_PRODUCT_ID or not self.connected
-                or not self.base_is_fresh() or now - self.base_at > 15
-                or task_code(self.base, 1) not in ACTIVE_TASKS or task_code(self.base, 2) == 1
-                or self.base.get("station_contact_code") in (2, 3)
-                or self.stop_event.is_set()):
+        reason = None
+        if self.profile.product_id != FLOW2_PRODUCT_ID:
+            reason = "Outside Flow 2 profile"
+        elif not self.connected or not self.client or self.stop_event.is_set():
+            reason = "Connection unavailable"
+        elif not self.base_is_fresh() or now - self.base_at > 15:
+            reason = "Waiting for fresh status"
+        elif task_code(self.base, 1) not in ACTIVE_TASKS:
+            reason = "Outside cleaning task"
+        elif task_code(self.base, 2) == 1:
+            reason = "Paused"
+        elif self.base.get("station_contact_code") in (2, 3):
+            reason = "Station contact"
+        if reason:
+            self._stream_check = reason
             self._stream_started = None
             return
         if self._stream_started is None:
             self._stream_started = now
+        # Room-only messages must not renew the metric timer.
+        latest = max([self._stream_started] + [self._work_seen.get(k, 0) for k in METRIC_FIELDS])
+        # Only renew a stream we requested and saw respond during this clean.
+        renew = (self._stream_request_at is not None
+                 and self._stream_request_at >= self._stream_started
+                 and 45 <= now - self._stream_request_at < 60
+                 and self._stream_result == "Metrics received")
+        if now - latest < 15 and not renew:
+            self._stream_check = "Recent metrics" if latest > self._stream_started else "Waiting 15 seconds"
             return
-        # A room-only update is not evidence of a healthy metrics stream.
-        latest = max(self._work_seen.get(k, self._stream_started) for k in METRIC_FIELDS)
-        if (now - latest < 15 or self.control_lock.locked() or self.control_pending is not None
-                or self.pending is not None or not self.client):
+        if self.control_lock.locked() or self.control_pending is not None or self.pending is not None:
+            self._stream_check = "Request in progress"
             return
         backoff = min(300, 25 * 2 ** max(0, self._stream_misses - 1))
         if self._stream_request_at is not None and now - self._stream_request_at < backoff:
+            self._stream_check = "Retry delay"
             return
+        self._stream_check = "Renewal attempted" if renew else "Send attempted"
         self._stream_request_at = now
         self._stream_misses = min(5, self._stream_misses + 1)
         self._stream_requests += 1
@@ -1204,20 +1270,22 @@ class LiveStatus:
                                         self.automation_evidence.observe_timeline(epoch, job, progress)
                                 except (HomeAssistantError, ValueError, TypeError, OverflowError, IndexError):
                                     pass
-                        else:
+                        elif job or not self._cleaning_at_station():
                             self._robot_job = None
                         self.notify()
                 except (HomeAssistantError, ValueError, TypeError, OverflowError, IndexError):
-                    if epoch == self._job_epoch:
+                    if epoch == self._job_epoch and not self._cleaning_at_station():
                         self._robot_job = None
                         self.notify()
             with suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self.stop_event.wait(), 5)
 
-    def current_job_room(self):
+    def current_job_room(self, *, allow_last_known=True):
         if (not self.base_is_fresh() or task_code(self.base,1) not in CLEANING
                 or not self.map_snapshot or self.base.get('map_id')!=self.map_snapshot['map_id']):
             return None
+        if self._dock_room in self.map_snapshot["rooms"]:
+            return self._dock_room if allow_last_known else None
         overlay=self.display_overlay()
         room=(overlay or {}).get('room')
         if room is None:
@@ -1233,7 +1301,7 @@ class LiveStatus:
             # fresh map and independently reported current room; otherwise omit.
             if (progress and time.monotonic()-self._room_pass_at <= 45
                     and -120 <= time.time()-progress['last_event_ns']/1e9 <= 3600
-                    and self.current_job_room() == progress['last_room']):
+                    and self.current_job_room(allow_last_known=False) == progress['last_room']):
                 return {**robot_job, 'state': 'observed', 'pass_timeline': progress['rooms']}
             return {**robot_job, 'state': 'observed'}
         job = self._active_job
@@ -1291,7 +1359,7 @@ class LiveStatus:
             trail = list(self.map_trail) if self.map_trail_key==key else []
             active = None
             if self.base_is_fresh() and self.base.get('map_id') == snapshot['map_id'] and task_code(self.base,1) in ACTIVE_TASKS:
-                active = self._fresh_working(time.monotonic()).get('cleaning_zone_id')
+                active = self._dock_room or self._fresh_working(time.monotonic()).get('cleaning_zone_id')
                 pos = normalized(snapshot,snapshot.get('robot'))
                 if pos is not None and (not trail or pos != trail[-1]): trail.append(pos)
             trail = trail[-180:]
@@ -1857,6 +1925,11 @@ class LiveStatus:
             if self.profile.drying(self.capability_flags):
                 result.update(drying_values(self.base, working))
             result.update(cleaning_values(self.base, working))
+            if self._dock_values:
+                result.update(self._dock_values)
+                result["last_known_cleaning_fields"] = sorted(self._dock_values)
+            if self._dock_room is not None:
+                result["last_known_room"] = True
         return result
 
     def diagnostics(self):

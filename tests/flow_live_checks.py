@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import freo_z_checks as harness
 from integration.advanced_protocol import blob, pb_int
-from integration.live import DISPLAY_TOPIC, PUBLISH_TOPIC, TOPICS
+from integration.live import DISPLAY_TOPIC, PUBLISH_TOPIC, RESPONSE, TOPICS
 from integration.live_protocol import fields, unframe
 
 
@@ -44,8 +44,96 @@ class FlowLiveChecks(unittest.IsolatedAsyncioTestCase):
 
     def tick(self, now):
         self.clock.monotonic.return_value = now
-        self.live._store_base(self.base)
+        self.live._store_base(dict(self.base))
         self.live._recover_cleaning_stream(now)
+
+    def test_kitchen_dock_stops_and_drying(self):
+        self.stream_setup()
+        live = self.live
+        live._robot_job = {"map_id": 7, "rooms": [8], "source": "robot_current_task"}
+        for start, percent, elapsed, hold, contact in (
+                (100, 46, 865, 235, 3), (400, 50, 986, 205, 3), (700, 99, 1800, 480, 2)):
+            self.base["station_contact_code"] = 1
+            self.tick(start)
+            self.work(number(1, percent / 100) + number(2, 11) + pb_int(3, elapsed) + pb_int(6, 8))
+            self.assertNotIn("last_known_cleaning_fields", live.values())
+            self.pose(20)
+            self.clock.monotonic.return_value = start + 2
+            self.pose(22)
+            live.native_trail.points = [(20, 30), (21, 30)] * 630
+            live._native_advanced_at = start - 20
+            self.base["station_contact_code"] = contact
+            live.client.publish.reset_mock()
+            self.tick(start + 4)
+            self.tick(start + hold)
+            live.client.publish.assert_not_called()
+            self.assertFalse(live._fresh_working(start + hold))
+            values = live.values()
+            self.assertEqual(values["cleaning_progress"], percent)
+            self.assertEqual(values["cleaning_elapsed"], elapsed)
+            self.assertEqual(values["cleaning_area"], 11)
+            self.assertEqual(len(values["last_known_cleaning_fields"]), 3)
+            self.assertTrue(values["last_known_room"])
+            self.assertEqual(live.current_job_room(), 8)
+            self.assertIsNone(live.current_job_room(allow_last_known=False))
+            self.assertEqual(live.active_job_info()["rooms"], [8])
+            overlay = live.display_overlay()
+            self.assertEqual(overlay["trajectory_source"], "native")
+            self.assertEqual(len(overlay["trail"]), 1260)
+            self.assertIsNone(overlay["position"])
+            if percent != 99:
+                self.base["station_contact_code"] = 1
+                self.tick(start + hold + 2)
+                self.work(pb_int(3, elapsed + 5))
+                self.assertEqual(live.values()["last_known_cleaning_fields"],
+                                 ["cleaning_area", "cleaning_progress"])
+                self.assertEqual(live.values()["cleaning_elapsed"], elapsed + 5)
+        self.base["robot_task_status_fields"] = {"1": [14], "12": [4]}
+        self.tick(1200)
+        self.assertNotIn("last_known_cleaning_fields", live.values())
+        self.assertEqual(live.values()["cleaning_progress"], 0)
+        self.assertIsNone(live.active_job_info())
+        self.assertIsNone(live.current_job_room())
+        self.assertIsNone(live.display_overlay())
+        live.client.publish.assert_not_called()
+
+    def test_held_values_cannot_cross_floor_or_disconnect(self):
+        for boundary in ("floor", "disconnect"):
+            self.live._store_base(self.base)
+            self.work(pb_int(3, 240) + pb_int(6, 8))
+            self.live._store_base(dict(self.base, station_contact_code=2))
+            self.assertTrue(self.live.values()["last_known_room"])
+            if boundary == "floor":
+                self.live._store_base(dict(self.base, map_id=10))
+            else:
+                self.live._clear_working()
+            self.assertNotIn("cleaning_elapsed", self.live.values())
+            self.assertNotIn("last_known_room", self.live.values())
+
+    def test_renew_only_confirmed_stream(self):
+        self.stream_setup()
+        self.tick(115)
+        self.clock.monotonic.return_value = 155
+        self.work(pb_int(3, 100))
+        self.tick(159)
+        self.assertEqual(self.live.client.publish.call_count, 1)
+        self.tick(160)
+        self.assertEqual(self.live.client.publish.call_count, 2)
+        self.assertEqual(self.live._stream_check, "Renewal attempted")
+        self.work(pb_int(3, 105))
+        self.base["station_contact_code"] = 3
+        self.tick(206)
+        self.assertEqual(self.live.client.publish.call_count, 2)
+        self.base["station_contact_code"] = 1
+        self.tick(207)
+        self.assertEqual(self.live.client.publish.call_count, 2)
+
+    def test_other_model_does_not_hold_expired_metrics(self):
+        self.live.profile.product_id = "other"
+        self.work(pb_int(3, 60))
+        self.base["station_contact_code"] = 3
+        self.tick(250)
+        self.assertNotIn("cleaning_elapsed", self.live.values())
 
     def test_missing_metrics_recovery_and_backoff(self):
         self.stream_setup()
@@ -114,6 +202,36 @@ class FlowLiveChecks(unittest.IsolatedAsyncioTestCase):
             self.tick(now)
             self.work(pb_int(3, now))
         self.live.client.publish.assert_not_called()
+
+    def test_busy_poll_rechecks_on_matching_reply(self):
+        self.stream_setup()
+        live = self.live
+        live.pending = b"poll"
+        self.tick(115)
+        self.assertEqual(live._stream_check, "Request in progress")
+        reply = {"result_code": 1, "base_status": self.base}
+        with patch("integration.live.decode_response", return_value=reply):
+            live._message(live.client, RESPONSE, b"", b"other")
+            live.client.publish.assert_not_called()
+            live._message(live.client, RESPONSE, b"", b"poll")
+        live.client.publish.assert_called_once()
+        self.tick(116)
+        self.assertEqual(live._stream_check, "Retry delay")
+        live.client.publish.assert_called_once()
+
+    def test_active_polling_can_mean_returning(self):
+        self.stream_setup()
+        live = self.live
+        live.cloud.auth_state, live.cloud.last_auth_at = "Authenticated", None
+        live.cloud.auth_failures = live.cloud.read_retries = 0
+        self.base["robot_task_status_fields"] = {"1": [10]}
+        self.tick(240)
+        health = live.connection_health()
+        self.assertEqual(health["polling_mode"], "Active")
+        self.assertEqual(health["robot_task_code"], 10)
+        self.assertEqual(health["stream_last_check"], "Outside cleaning task")
+        self.assertFalse(health["map_image_available"])
+        live.client.publish.assert_not_called()
 
     def test_recovery_guards(self):
         self.stream_setup()

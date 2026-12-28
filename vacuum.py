@@ -126,6 +126,8 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'suction_level':v.get('fan_level'), 'mop_humidity':v.get('mop_humidity'),
                 'suction_code':self.live.base.get('fan_level_code') if self.live.base_is_fresh() else None,
                 'mopping_humidity_code':self.live.base.get('mop_humidity_code') if self.live.base_is_fresh() else None,
+                'last_known_cleaning_fields':v.get('last_known_cleaning_fields', []),
+                'last_known_room':v.get('last_known_room', False),
                 'cleaning_area':v.get('cleaning_area'), 'cleaning_elapsed':v.get('cleaning_elapsed'),
                 'cleaning_progress':v.get('cleaning_progress'), 'station_activity':v.get('station_activity'),
                 'drying_progress':v.get('drying_progress'), 'drying_remaining':v.get('drying_remaining'),

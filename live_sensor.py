@@ -99,6 +99,10 @@ class LiveSensor(SensorEntity):
         if self.key in ('mqtt_connection','data_freshness','last_status_update','mqtt_reconnects'):
             return None
         attrs = {'data_freshness':values['data_freshness'], 'last_status_update':values['last_status_update']}
+        if self.key in ('cleaning_area', 'cleaning_elapsed', 'cleaning_progress'):
+            attrs['last_known'] = self.key in values.get('last_known_cleaning_fields', ())
+            if attrs['last_known']:
+                attrs['data_freshness'] = 'Last known'
         if self.key == 'station_bag_code':
             attrs.update(raw_code=values.get('station_bag_code'), interpretation='Narwal protocol label; physical bag detection not verified on Flow 2')
         elif self.key in ('fan_level','mop_humidity'):

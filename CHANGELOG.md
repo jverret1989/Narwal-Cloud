@@ -1,3 +1,13 @@
+## v0.28.22 - Flow 2 cleaning updates during dock stops (card v0.23.12)
+
+- During a dock stop in the same active job, the card keeps the last reported area, elapsed time, progress and room, labeled **Last known**. Each metric returns to live status independently. The integration keeps the native trail when available.
+- While cleaning away from the dock, Home Assistant can renew a requested 60-second telemetry stream after 45 seconds if metrics arrived. No cleaning or docking commands are sent by this feature.
+- **Connection health** shows the last stream check, task and contact codes, map availability and map errors.
+
+Update through HACS, restart Home Assistant and refresh the dashboard. The bundled card is v0.23.12. Start a new job after restarting. Last known readings are held in memory and cannot be restored across a restart or disconnect.
+
+Tested offline with simulated dock stops at 46%, 50% and 99%. Physical Flow 2 verification is pending.
+
 ## v0.28.21 - Flow 2 live telemetry recovery (card v0.23.11)
 
 - During active Flow 2 cleaning, the integration requests fresh telemetry after 15 seconds without area, elapsed time or progress updates. It also requests live positions when automatic map refresh is enabled and the map subscription is active.
