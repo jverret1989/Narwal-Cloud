@@ -52,11 +52,12 @@ UNKNOWN = {'name': 'Unrecognized model', 'status': 'unverified',
 
 
 PROFILES[FREO_Z_ULTRA_PRODUCT_ID] = {
-    **UNKNOWN, 'name': 'Freo Z Ultra', 'status': 'community-tested single-room presets',
+    **UNKNOWN, 'name': 'Freo Z Ultra', 'status': 'community-tested room cleaning',
+    'room_plans': True, 'modes': list(Z_ULTRA_PRESETS),
     'fan': [[1, 'Noise Reduction'], [2, 'Standard'], [3, 'Turbo'], [4, 'Max']],
     'humidity': [[1, 'Slightly dry'], [2, 'Standard'], [3, 'High']],
     'passes': [[1, '1×'], [2, '2×']],
-    'experimental': ['freo_z_ultra_room_trial'],
+    'experimental': ['area_cleaning', 'scheduled_cleaning'],
 }
 
 
@@ -109,5 +110,9 @@ def validate_cleaning(profile, mode, fan, humidity, passes, room_preferences=Non
 
 
 def validate_plan_profile(profile, plan):
+    if profile.get('room_plans'):
+        if plan.get('allow_mop_drying'):
+            raise ValueError('Freo Z Ultra plans must wait for drying to finish')
+        profile = {**profile, 'configured_cleaning': True}
     validate_cleaning(profile, plan['mode'], plan['fan'], plan['humidity'], plan['passes'],
                       plan.get('room_preferences'), plan.get('precision'), plan.get('smart_clean'), plan.get('zone'))

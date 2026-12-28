@@ -252,7 +252,7 @@ class LocalPlans:
                 pid=params.get('id')
                 old=self._plan(pid) if pid is not None else None
                 if 'allow_mop_drying' not in params['plan']:
-                    plan['allow_mop_drying']=old.get('allow_mop_drying',False) if old else True
+                    plan['allow_mop_drying']=old.get('allow_mop_drying',False) if old else not self.live.profile.cleaning().get('room_plans')
                 if old is not None:
                     if old.get('zone') is not None and 'zone' not in params['plan']:
                         raise ServiceValidationError('Update the card before editing a zone plan.')
@@ -329,6 +329,8 @@ class LocalPlans:
         self._check()
         try:
             kwargs=dict(expected_map_id=plan['map_id'],allow_mop_drying=not scheduled or plan.get('allow_mop_drying',False))
+            if self.live.profile.cleaning().get('room_plans'):
+                kwargs.update(z_ultra_plan=True, allow_mop_drying=False)
             if plan.get('zone') is not None:
                 if scheduled and not plan.get('zone_schedule_confirmed'): raise ServiceValidationError('Zone schedule not confirmed')
                 await self.live.async_start_clean(None,plan['mode'],plan['fan'],plan['humidity'],plan['passes'],zone=plan['zone'],expected_grid=plan['zone_grid'],**kwargs)

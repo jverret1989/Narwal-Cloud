@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.23.12 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.13 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -155,7 +155,11 @@ class NarwalCloudCard extends HTMLElement {
     }
     const verifiedMode=!xUltra||['Vacuum','Vacuum and mop'].includes(mode);
     const preset=verifiedMode&&rooms.length===1&&passes===1&&fan===defaultFan&&humidity===defaultHumidity;
-    const status=preset?'Community tested':'Experimental';
+    const zUltra=this._profile(a).name==='Freo Z Ultra';
+    const verifiedVacuum=zUltra&&mode==='Vacuum'&&(
+      (rooms.length===2&&fan===2&&passes===1)||
+      (rooms.length===1&&((fan===4&&passes===1)||(fan===2&&passes===2))));
+    const status=preset||verifiedVacuum?'Community tested':zUltra?'Custom settings':'Experimental';
     const settings=[status,mode,passes+'×',...summary].join(' · ');
     clean.append(this._el('small','plan-note',settings));
     const confirmation=names.join(' → ')+' — '+settings+'. The robot may start immediately. Stay nearby and stop it if the room or mode is wrong. Start now?';
@@ -493,7 +497,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.12'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.13'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));
@@ -552,11 +556,13 @@ class NarwalCloudCard extends HTMLElement {
     const validMap=Number.isSafeInteger(mid)&&mid>0&&rooms.length>0;
     const ma=this._state('map_entity')?.attributes||{},grid=ma.vector_map?.zone_grid;
     const validZone=p=>p.map_id===mid&&Number(ma.map_id)===mid&&Array.isArray(grid)&&JSON.stringify(grid)===JSON.stringify(p.zone_grid);
-    const zoneEnabled=validMap&&Number(ma.map_id)===mid&&Array.isArray(grid)&&grid.length===5&&grid.every(Number.isSafeInteger)&&grid[4]>0&&a.capabilities?.multi_zone_clean!==false&&this._cleanModes(a).includes('Vacuum and mop');
-    const canManage=available&&!a.local_plans_error;const canEdit=canManage&&this._profile(a).configured_cleaning===true;const modes=this._cleanModes(a);
+    const roomPlans=this._profile(a).room_plans===true;
+    const supportedPlans=roomPlans||this._profile(a).configured_cleaning===true;
+    const zoneEnabled=!roomPlans&&validMap&&Number(ma.map_id)===mid&&Array.isArray(grid)&&grid.length===5&&grid.every(Number.isSafeInteger)&&grid[4]>0&&a.capabilities?.multi_zone_clean!==false&&this._cleanModes(a).includes('Vacuum and mop');
+    const canManage=available&&!a.local_plans_error;const canEdit=canManage&&supportedPlans;const modes=this._cleanModes(a);
     const send=(command,params,confirmation='')=>this._call('vacuum','send_command',id,{command,params},confirmation);
     panel.append(this._el('h2','','Cleaning plans'),this._el('small','plan-note','Saved in Home Assistant · schedules use local time.'));
-    if(!this._profile(a).configured_cleaning)panel.append(this._el('div','message','Configured cleaning is not verified for this model. Existing plans can be paused or deleted, but cannot run.'));
+    if(!supportedPlans)panel.append(this._el('div','message','Configured cleaning is not verified for this model. Existing plans can be paused or deleted, but cannot run.'));
     if(a.local_plans_error)panel.append(this._el('div','message',a.local_plans_error));
     const planName=p=>p.zone?(p.map_id===mid?`Saved ${this._zoneRects(p.zone).length} rectangular zone(s)`:'Saved zones · different map'):p.map_id===mid?p.rooms.map(r=>roomMap[r]||`Room ${r}`).join(' → '):`Map ${p.map_id} · ${p.rooms.length} room(s)`;
     const labels={attempting:'Attempt recorded; outcome not yet confirmed',acknowledged:'Start acknowledged',failed_or_unconfirmed:'Failed or unconfirmed — check robot',skipped_overlap:'Skipped: overlapping schedule',skipped_busy:'Skipped: robot or controls busy',waiting_busy:'Waiting for robot to become available',expired_busy:'Skipped: busy retry window expired',waiting_connection:'Waiting for connection',expired_connection:'Skipped: connection unavailable or recovery expired',cancelled_pending:'Pending occurrence cancelled by plan change'};
@@ -580,8 +586,9 @@ class NarwalCloudCard extends HTMLElement {
       actions.append(this._iconButton('mdi:delete-outline','Delete',()=>send('delete_plan',{id:p.id},`Delete ${p.name}?`),!canManage||editing));for(const b of actions.children){const label=b.textContent;b.setAttribute('aria-label',label);b.title=label;b.classList.add('plan-action-'+label.toLowerCase());if(label==='Edit'){b.setAttribute('aria-expanded',String(editing));if(editing)b.setAttribute('aria-label','Edit '+p.name+' (expanded)');}}section.append(actions,this._accordion('plan-details-'+p.id,'Details','',details));panel.append(section);
     }
     if(!plans.length)panel.append(this._el('div','message','No saved shortcuts or schedules yet.'));
-    if(!this._profile(a).configured_cleaning)return panel;
-    if(!this._planDraft){panel.append(this._button('+ New cleaning plan','start',()=>{this._planDraft={name:'',map_id:mid,rooms:[],mode:modes.includes(this._mode)?this._mode:modes[0]||'Vacuum',fan:this._fan,humidity:this._humidity,passes:this._passes,precision:this._precision,smart_clean:false,days:[],time:null,enabled:false,allow_mop_drying:true,busy_retry_minutes:0,missed_recovery_minutes:0};this._planDraftId=null;this._editingZonePlan=false;this._render();},!canEdit||!validMap||plans.length>=20));return panel;}
+    if(!supportedPlans)return panel;
+    if(roomPlans)panel.append(this._el('small','plan-note','Run a shortcut manually before scheduling. Freo Z Ultra plans wait for dock cycles to finish or skip the run according to your retry settings.'));
+    if(!this._planDraft){panel.append(this._button('+ New cleaning plan','start',()=>{this._planDraft={name:'',map_id:mid,rooms:[],mode:roomPlans?'Vacuum':modes.includes(this._mode)?this._mode:modes[0]||'Vacuum',fan:this._fan,humidity:this._humidity,passes:this._passes,precision:this._precision,smart_clean:false,days:[],time:null,enabled:false,allow_mop_drying:!roomPlans,busy_retry_minutes:0,missed_recovery_minutes:0};this._planDraftId=null;this._editingZonePlan=false;this._render();},!canEdit||!validMap||plans.length>=20));return panel;}
     if(this._planDraftId!=null&&!editorHost){panel.append(this._el('div','message','The plan being edited is no longer in the saved list.'),this._button('Discard draft','action',()=>{this._planDraft=null;this._planDraftId=null;this._editingZonePlan=false;this._render();}));return panel;}
     const d=this._planDraft, form=this._el('div','settings plan-form'+(editorHost?' inline-plan-form':''));const formTitle=this._el('strong','plan-form-title',editorHost?'Edit cleaning plan':'New cleaning plan');formTitle.tabIndex=-1;form.append(formTitle);
     const field=(label,input)=>{const row=this._el('label','plan-field');row.append(this._el('span','',label),input);form.append(row);return input;};
@@ -606,7 +613,7 @@ class NarwalCloudCard extends HTMLElement {
     if(this._customSmart(d)){check('AI Smart Cleaning (Freo Mind)',d.smart_clean===true,on=>{d.smart_clean=on;});form.append(this._el('small','plan-note','Experimental Flow 2 mapping. Off requests fixed room preferences; supervise the first run.'));}
     if(d.zone)check('I have manually verified this zone cleans the intended area',d.zone_schedule_confirmed,on=>{d.zone_schedule_confirmed=on;if(!on)d.enabled=false;this._render();});
     check('Add weekly schedule',d.time!==null,on=>{d.time=on?'20:00':null;d.days=on?[0,1,2,3,4,5,6]:[];d.enabled=false;this._render();});
-    if(d.time!==null){const t=this._el('input');t.type='time';t.value=d.time;t.dataset.planEdit='true';t.addEventListener('input',()=>{d.time=t.value;});field('Local time',t);const days=this._el('div','chips');dayNames.forEach((name,i)=>days.append(this._button(name,'chip'+(d.days.includes(i)?' selected':''),()=>{d.days=d.days.includes(i)?d.days.filter(x=>x!==i):[...d.days,i];this._render();})));form.append(days);if(!d.zone||d.zone_schedule_confirmed){check('Enable schedule',d.enabled,on=>{d.enabled=on;});form.append(this._el('small','plan-note','Run this plan automatically on the selected days and time.'));}else form.append(this._el('small','plan-note','Manual verification required before automatic cleaning.'));check('Allow cleaning during mop drying',d.allow_mop_drying,on=>{d.allow_mop_drying=on;});const windows=[[0,'Skip'],[15,'15 minutes'],[30,'30 minutes'],[60,'60 minutes']];option('Retry if robot is busy',windows,'busy_retry_minutes');option('Recover missed schedule',windows,'missed_recovery_minutes');form.append(this._el('small','plan-note','Windows are measured from the scheduled time. Commands with an unknown outcome are never retried.'));}
+    if(d.time!==null){const t=this._el('input');t.type='time';t.value=d.time;t.dataset.planEdit='true';t.addEventListener('input',()=>{d.time=t.value;});field('Local time',t);const days=this._el('div','chips');dayNames.forEach((name,i)=>days.append(this._button(name,'chip'+(d.days.includes(i)?' selected':''),()=>{d.days=d.days.includes(i)?d.days.filter(x=>x!==i):[...d.days,i];this._render();})));form.append(days);if(!d.zone||d.zone_schedule_confirmed){check('Enable schedule',d.enabled,on=>{d.enabled=on;});form.append(this._el('small','plan-note','Run this plan automatically on the selected days and time.'));}else form.append(this._el('small','plan-note','Manual verification required before automatic cleaning.'));if(!roomPlans)check('Allow cleaning during mop drying',d.allow_mop_drying,on=>{d.allow_mop_drying=on;});const windows=[[0,'Skip'],[15,'15 minutes'],[30,'30 minutes'],[60,'60 minutes']];option('Retry if robot is busy',windows,'busy_retry_minutes');option('Recover missed schedule',windows,'missed_recovery_minutes');form.append(this._el('small','plan-note','Windows are measured from the scheduled time. Commands with an unknown outcome are never retried.'));}
     const actions=this._el('div','plan-actions');actions.append(this._button('Save plan','start',async()=>{
       if(!d.name.trim()||(!d.zone&&(!d.rooms.length||d.map_id!==mid||d.rooms.some(r=>!rooms.some(([id])=>Number(id)===r))))||(d.zone&&d.enabled&&!d.zone_schedule_confirmed)||(d.time!==null&&(!/^\d{2}:\d{2}$/.test(d.time)||!d.days.length))){this._notice('Enter a name, select a room or zone and complete the schedule.');this._render();return;}
       const params={plan:JSON.parse(JSON.stringify({...d,precision:d.room_preferences||d.zone||d.mode!=='Vacuum and mop'?null:d.precision??null,smart_clean:this._customSmart(d)?d.smart_clean===true:undefined}))};if(this._planDraftId)params.id=this._planDraftId;
@@ -782,7 +789,8 @@ class NarwalCloudCard extends HTMLElement {
       }
       clean.append(chips);
     }
-    if(a.freo_x_ultra_rooms_enabled===true)clean.append(this._el('small','plan-note','Freo X Ultra trial: map vacuum segments to areas in the vacuum entity settings. Home Assistant area requests vacuum once. Use clean_rooms for explicit mopping.'));
+    if(a.freo_x_ultra_rooms_enabled===true||a.freo_z_ultra_areas_enabled===true)clean.append(this._el('small','plan-note','Map vacuum segments to areas in the vacuum entity settings. Home Assistant area requests vacuum once. Use clean_rooms for explicit mopping.'));
+    else if(!selectable&&this._profile(a).room_plans)clean.append(this._el('small','plan-note','Enable dashboard room cleaning in the integration options to select rooms here.'));
     else if(!selectable)clean.append(this._el('small','plan-note','Start new jobs in the Narwal app. Home Assistant can resume a paused job. Room and zone starts, cleaning preferences and plans still need verification for this model.'));
     if(!running&&this._zoneMode&&this._zone){const tools=this._el('div','chips');this._zoneRects().forEach((r,i)=>tools.append(this._button(`Remove zone ${i+1}`,'chip',()=>{this._setZoneRects(this._zoneRects().filter((_,j)=>i!==j));if(!this._zone)this._preferencesOpen=false;this._render();})));if(this._zoneRects().length===2)tools.append(this._button('Swap order','chip',()=>{this._setZoneRects([...this._zoneRects()].reverse());this._render();}));clean.append(tools);}
 

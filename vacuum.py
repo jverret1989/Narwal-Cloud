@@ -36,7 +36,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
             self._attr_fan_speed_list = list(PREFERENCE_OPTIONS['set_fan_level'])
         self._attr_supported_features |= VacuumEntityFeature.SEND_COMMAND
         if self.live.maps_enabled:
-            if self.live.profile.cleaning()['configured_cleaning'] or self.live.x_ultra_rooms_enabled:
+            if self.live.profile.cleaning()['configured_cleaning'] or self.live.area_rooms_enabled:
                 self._attr_supported_features |= CLEAN_AREA
         identifier = f'{coordinator.client.region}:{coordinator.device_id}'
         self._attr_unique_id = f'{identifier}:cloud_vacuum'
@@ -140,6 +140,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'station_controls_enabled':self.live.station_controls_enabled,
                 'preferences_enabled':self.live.preferences_enabled,
                 'freo_z_ultra_trial_enabled': self.live.z_ultra_trial_enabled,
+                'freo_z_ultra_areas_enabled': self.live.z_ultra_areas_enabled,
                 'freo_x_ultra_rooms_enabled': self.live.x_ultra_rooms_enabled,
                 'freo_z_ultra_trial_modes': list(Z_ULTRA_PRESETS) if self.live.z_ultra_trial_enabled else [],
                 'freo_z_ultra_room_settings': self.live.z_ultra_trial_enabled,
@@ -204,12 +205,12 @@ class NarwalCloudVacuum(StateVacuumEntity):
             rooms=[x[1] for x in ids]
         except (ValueError, TypeError):
             raise ServiceValidationError('Invalid Narwal room IDs.') from None
-        if self.live.x_ultra_rooms_enabled:
+        if self.live.area_rooms_enabled:
             # A generic Assist request never opts into wet cleaning.
             saved = {s.id: s.name for s in (getattr(self, 'last_seen_segments', None) or [])}
             names = {r: saved[f'{m}:{r}'] for m, r in ids if f'{m}:{r}' in saved}
             return await self.live.async_start_clean(
-                rooms, 'Vacuum', expected_map_id=ids[0][0], x_ultra_rooms=True, mapped_names=names,
+                rooms, 'Vacuum', expected_map_id=ids[0][0], area_rooms=True, mapped_names=names,
             )
         await self.live.async_start_clean(rooms,expected_map_id=ids[0][0])
 
@@ -286,11 +287,11 @@ class NarwalCloudVacuum(StateVacuumEntity):
             return await self.live.async_start_clean(mode=params.get('mode'),fan=params.get('fan'),humidity=params.get('humidity'),passes=params.get('passes',1),expected_map_id=mid,zone=zone,expected_grid=grid)
         if command != 'clean_rooms' or not isinstance(params,dict):
             raise ServiceValidationError('Use clean_rooms with a params dictionary containing room IDs.')
-        if self.live.x_ultra_rooms_enabled:
+        if self.live.area_rooms_enabled:
             if set(params) != {'rooms', 'map_id', 'mode'} or params['mode'] not in X_ULTRA_ROOM_MODES:
-                raise ServiceValidationError('Supply rooms, map_id and an explicit Freo X Ultra cleaning mode.')
+                raise ServiceValidationError('Supply rooms, map_id and an explicit room cleaning mode.')
             return await self.live.async_start_clean(
-                params['rooms'], params['mode'], expected_map_id=params['map_id'], x_ultra_rooms=True,
+                params['rooms'], params['mode'], expected_map_id=params['map_id'], area_rooms=True,
             )
         rooms=params.get('rooms')
         if not isinstance(rooms,list) or not rooms:

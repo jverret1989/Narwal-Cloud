@@ -173,7 +173,7 @@ def render_png(snapshot):
     except (ValueError,zlib.error,OverflowError):return None
 
 
-def decode_current_task(payload):
+def decode_current_task(payload, *, include_settings=False):
     """Read-only CleanTask response; reject unknown or mixed zone shapes.
 
     Shape documented in sjmotew/NarwalIntegration issue #25 (Flow 2).
@@ -189,6 +189,7 @@ def decode_current_task(payload):
     if not isinstance(mid, int) or not 0 < mid < 2**31 or not 0 < len(items) <= 250:
         return None
     ordered = []
+    settings = {}
     kinds=set()
     from .zone_protocol import read_rectangle
     for w, value in items:
@@ -200,6 +201,18 @@ def decode_current_task(payload):
         kinds.add(kind)
         if kind==1 and isinstance(rid,int) and 0<rid<2**31:
             ordered.append((order,rid))
+            if include_settings and len(items) <= 16:
+                # Read only known numeric fields. Never infer omitted values or
+                # reuse the observations as commands.
+                try:
+                    param = fields(first(item, 2, 2, b''))
+                except ValueError:
+                    param = {}
+                keys = {1:'mode', 2:'fan', 4:'humidity', 5:'vacuum_cycles',
+                        6:'mop_cycles', 7:'combined_cycles', 8:'overlap', 9:'smart'}
+                settings[rid] = {key: value for n, key in keys.items()
+                                 if len(param.get(n, [])) == 1
+                                 and (value := first(param, n)) is not None and 0 <= value <= 255}
         elif kind==2:
             rect=read_rectangle(zone)
             if rect is None:return None
@@ -209,4 +222,10 @@ def decode_current_task(payload):
     values=[value for _,value in sorted(ordered)]
     if 2 in kinds:return {'map_id':mid,'rooms':[],'zones':values,'source':'robot_current_task'}
     if len(set(values))!=len(values):return None
-    return {'map_id':mid,'rooms':values,'source':'robot_current_task'}
+    job = {'map_id':mid,'rooms':values,'source':'robot_current_task'}
+    if settings and any(settings.values()):
+        job['reported_settings'] = {
+            'task_type': first(task, 5),
+            'in_room_order': [settings[rid] for rid in values],
+        }
+    return job

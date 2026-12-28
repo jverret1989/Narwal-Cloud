@@ -18,6 +18,7 @@ from integration.cleaning_profile import (
 )
 from integration.const import OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_Z_ULTRA_TRIAL, OPTION_X_ULTRA_ROOMS
 from integration.vacuum import NarwalCloudVacuum
+from integration.const import OPTION_Z_ULTRA_AREAS
 
 
 class FreoZChecks(unittest.IsolatedAsyncioTestCase):
@@ -44,27 +45,25 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             supported = product in (FREO_Z_ULTRA_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID)
             self.assertEqual(OPTION_Z_ULTRA_TRIAL in fields, supported)
             self.assertEqual(OPTION_X_ULTRA_ROOMS in fields, product == FREO_X_ULTRA_PRODUCT_ID)
+            self.assertEqual(OPTION_Z_ULTRA_AREAS in fields, product == FREO_Z_ULTRA_PRODUCT_ID)
             params = {key: True for key in fields}
             params.update({OPTION_ROOM_OVERRIDES: "{}", OPTION_REFRESH_MINUTES: 60})
             saved = await flow.async_step_init(params)
             self.assertEqual(saved.get(OPTION_Z_ULTRA_TRIAL, False), supported)
-            if product == FREO_X_ULTRA_PRODUCT_ID:
-                self.assertTrue(saved[OPTION_X_ULTRA_ROOMS])
+            if supported:
+                area = OPTION_X_ULTRA_ROOMS if product == FREO_X_ULTRA_PRODUCT_ID else OPTION_Z_ULTRA_AREAS
+                self.assertTrue(saved[area])
                 for key in (OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_LIVE_STATUS):
                     self.assertEqual(await flow.async_step_init({**params, key: False}),
-                                     {OPTION_X_ULTRA_ROOMS: "trial_dependencies", OPTION_Z_ULTRA_TRIAL: "trial_dependencies"})
-                for enabled, disabled in ((OPTION_X_ULTRA_ROOMS, OPTION_Z_ULTRA_TRIAL),
-                                          (OPTION_Z_ULTRA_TRIAL, OPTION_X_ULTRA_ROOMS)):
+                                     {area: "trial_dependencies", OPTION_Z_ULTRA_TRIAL: "trial_dependencies"})
+                for enabled, disabled in ((area, OPTION_Z_ULTRA_TRIAL), (OPTION_Z_ULTRA_TRIAL, area)):
                     saved = await flow.async_step_init({**params, disabled: False})
                     self.assertTrue(saved[enabled])
                     self.assertFalse(saved[disabled])
                 continue
             for key in (OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_LIVE_STATUS, OPTION_Z_ULTRA_TRIAL):
                 saved = await flow.async_step_init({**params, key: False})
-                if supported and key != OPTION_Z_ULTRA_TRIAL:
-                    self.assertEqual(saved, {OPTION_Z_ULTRA_TRIAL: "trial_dependencies"})
-                else:
-                    self.assertFalse(saved.get(OPTION_Z_ULTRA_TRIAL, False))
+                self.assertFalse(saved.get(OPTION_Z_ULTRA_TRIAL, False))
 
     def robot(self, product=FREO_Z_ULTRA_PRODUCT_ID, enabled=True, **overrides):
         options = {OPTION_MAP: True, OPTION_VACUUM_CONTROLS: True,
@@ -139,6 +138,61 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         await self.vacuum.async_clean_segments(["7:8"])
         # One sweep, room 8, map 7. No humidity or mop cycle fields.
         self.assertEqual(self.writes(), [bytes.fromhex("0a16 0807 1210 0a04 0801 1008 1206 0802 1002 2801 1801 2801")])
+
+    async def test_z_voice_opt_in(self):
+        self.robot()
+        self.assertFalse(self.vacuum._attr_supported_features & 256)
+        self.robot(enabled=False, **{OPTION_Z_ULTRA_AREAS: True})
+        self.assertTrue(self.vacuum._attr_supported_features & 256)
+        self.vacuum.last_seen_segments = await self.vacuum.async_get_segments()
+        self.map["rooms"][8] = "changed"
+        with self.assertRaises(HAError):
+            await self.vacuum.async_clean_segments(["7:8"])
+        await self.vacuum.async_clean_segments(["7:9"])
+        self.assertEqual(self.writes(), [start_payload(self.map, [9], "Vacuum", 2, 2, 1)])
+
+    async def test_z_plan_schedule(self):
+        from datetime import datetime, timedelta
+        from integration import local_plans
+        self.robot(enabled=False)
+        live = self.live
+        with patch.object(local_plans, "Store"):
+            live.plans = plans = local_plans.LocalPlans(live)
+        live.map_snapshot = self.map
+        live.base, live.ready = self.base, True
+        live.base_is_fresh = lambda: True
+        live.automation_events = live.automation_evidence = Mock()
+        async def persist(rows):
+            plans.plans = rows
+        plans._save = persist
+        start = datetime(2026, 12, 28, 9, 0)
+        plan = dict(name="Morning",map_id=7,rooms=[9,8],mode="Vacuum",fan=2,humidity=2,
+                    passes=2,days=[start.weekday()],time="09:01",enabled=True)
+        with patch.object(local_plans, "dt_util") as clock:
+            clock.now.return_value = clock.utcnow.return_value = start
+            for bad in (dict(passes=3,mode="Vacuum and mop"),dict(allow_mop_drying=True),dict(fan=5)):
+                with self.assertRaises(HAError):
+                    await plans.command("save_plan", {"plan": {**plan, **bad}})
+            await plans.command("save_plan", {"plan": plan})
+            self.assertFalse(next(iter(plans.plans.values()))["allow_mop_drying"])
+            self.assertFalse(self.writes())
+            due = start + timedelta(minutes=1)
+            clock.now.return_value = clock.utcnow.return_value = due
+            await plans.tick(due)
+            await plans.tick(due)
+            self.assertEqual(self.writes(), [start_payload(self.map, [9,8], "Vacuum", 2,2,2)])
+
+    def test_observed_settings(self):
+        from integration.advanced_protocol import blob, pb_int, decode_current_task
+        def item(room, order, passes):
+            zone = blob(1, pb_int(1,1)+pb_int(2,room))
+            return blob(2,zone+blob(2,pb_int(1,4)+pb_int(7,passes)+pb_int(90,42))+pb_int(3,order))
+        task = pb_int(1,7)+item(9,2,3)+item(8,1,1)+pb_int(5,7)
+        reply = pb_int(1,1)+blob(2,task)
+        self.assertNotIn("reported_settings",decode_current_task(reply))
+        data = decode_current_task(reply, include_settings=True)["reported_settings"]
+        self.assertEqual(data, {"task_type":7, "in_room_order":[
+            {"mode":4,"combined_cycles":1},{"mode":4,"combined_cycles":3}]})
 
     async def test_independent_x_ultra_controls(self):
         for dashboard, assist in ((True, False), (False, True), (True, True), (False, False)):

@@ -1,3 +1,12 @@
+## v0.28.23 - Freo Z Ultra plans and Assist (card v0.23.13)
+
+- Thanks to [@panste13 in issue #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8147397966) for verifying ordered two-room vacuuming, Max suction, two vacuum passes, pause, resume and stop and dock. The dashboard now identifies the tested vacuum combinations.
+- Save room shortcuts and enable weekly schedules in Home Assistant. Plans use shared preferences, one or two cycles and an idle, docked start. Scheduling and area control need hardware verification. No schedule is created on update.
+- Opt into Freo Z Ultra area mapping and Assist separately. Generic area requests vacuum once. Ordinary Start remains resume-only.
+- Read-only settings from app-started jobs help investigate three cycles and individual preferences. Neither command is enabled for the Z Ultra yet.
+
+Update through HACS, restart Home Assistant and refresh the dashboard. See the [setup and testing guide](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.23/docs/features.md#freo-z-ultra-room-cleaning).
+
 ## v0.28.22 - Flow 2 cleaning updates during dock stops (card v0.23.12)
 
 - During a dock stop in the same active job, the card keeps the last reported area, elapsed time, progress and room, labeled **Last known**. Each metric returns to live status independently. The integration keeps the native trail when available.
