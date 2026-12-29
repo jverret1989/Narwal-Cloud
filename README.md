@@ -35,7 +35,7 @@ Unlike a dashboard that only starts and stops a vacuum, Narwal – Cloud aims to
 | **Live status** | Monitor activity, battery, charging, tanks, connection freshness and reported cleaning/drying progress. |
 | **Interactive maps** | View supported raster/vector maps, room names, robot/dock positions, furniture, carpets, restrictions and reported paths. |
 | **Room cleaning** | Select rooms in order; choose vacuum, mop, vacuum and mop, or vacuum then mop when supported. |
-| **Individual room preferences** | Set suction, mopping humidity, cycle count and coverage precision per room in the supported vacuum-and-mop workflow. |
+| **Individual room preferences** | On Flow 2, customize each room in a shared vacuum-and-mop job. On Freo Z Ultra, choose Vacuum or Mop per room, set suction or humidity, and select 1–3 cycles and Standard or Intensive coverage. |
 | **Zone cleaning** | Draw, move and resize up to two separate rectangular zones on supported active maps. |
 | **Robot controls** | Pause, resume, stop, dock and locate where supported; use [Clear paused job](docs/troubleshooting.md#paused-while-docked) to end a paused clean at the dock. |
 | **Base station** | View tank and contact status, wash/dry mop and empty dustbin where supported. |
@@ -56,7 +56,7 @@ In the card, open Settings → About Narwal – Cloud to see the product ID, act
 | --- | --- |
 | Narwal Flow 2 | Development model; partial real-device validation, ongoing testing |
 | Narwal Flow | Not verified; testers welcome |
-| Freo Z Ultra (`hEA7OEshlx`) | [Community testing](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8147397966) covers four room modes, ordered vacuuming, Max suction and two vacuum passes. A tester also confirmed weekly schedules and vacuuming via Assist. [Individual room settings for Clean, shortcuts and weekly schedules](docs/features.md#individual-room-settings) and [voice mopping](docs/features.md#explicit-mopping-by-voice) are experimental. Ordinary Start remains resume-only. |
+| Freo Z Ultra (`hEA7OEshlx`) | [Community testing](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8147397966) covers four room modes, ordered vacuuming, Max suction and vacuuming via Assist. [v0.28.25 testing](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8198505324) also covers 3× vacuuming with Intensive coverage and saved plans with different settings per room, run manually and on schedule. Individual settings and [voice mopping](docs/features.md#explicit-mopping-by-voice) remain experimental. Ordinary Start remains resume-only. |
 | Freo X Ultra (`EHf6cRNRGT`) | [Community report #3](https://github.com/jverret1989/Narwal-Cloud/issues/3) confirms US login, consumables, telemetry, errors, maps, history and settings reads. [@noanflaherty tested single-room Vacuum and Vacuum and mop](https://github.com/jverret1989/Narwal-Cloud/pull/5). |
 | Freo Z, Z10 series, Freo X and X Plus | Not verified. Testers welcome. |
 | Other Narwal models | Unknown; testers welcome |
@@ -137,11 +137,13 @@ Replace the placeholder with your real entity. This minimal example shows only b
 <strong>Start a room clean</strong><br><br>
 1. Open <b>Clean</b> and choose <b>Rooms</b>.<br>
 2. Tap rooms on the current map in the desired cleaning order, or choose <b>All rooms</b>.<br>
-3. Open <b>Cleaning preferences</b> and choose a supported mode, suction, humidity, cycles and, for vacuum-and-mop room cleaning, coverage precision.<br>
-4. If available, use <b>Individual rooms</b> to customize settings per selected room (shared vacuum-and-mop mode).<br>
+3. Open <b>Cleaning preferences</b> and choose the settings supported by your model.<br>
+4. On Flow 2, use <b>Individual rooms</b> in vacuum-and-mop mode. On Freo Z Ultra, choose <b>Room settings → Individual · 3× &amp; coverage</b> to customize each room.<br>
 5. Press <b>Start selected rooms</b> and confirm.<br><br>
 During a clean, reported area, time, progress and room assignments appear. They disappear when idle to keep the card compact. Use Pause, Resume or Stop &amp; dock when available.
 </td></tr></table>
+
+**Freo Z Ultra plans.** The [individual room controls](docs/features.md#individual-room-settings) are also available in **Plans**. In [@panste13’s v0.28.25 test](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8198505324), a saved plan retained two Standard vacuum passes in one room and one Intensive mop pass in another. The tester reported matching results for manual and scheduled runs. Try your plan manually and check the room order in the Narwal app before enabling a schedule.
 
 **Zone cleaning:** choose **Zones**, drag a rectangle inside an unrestricted room, then move or resize it as needed. Add a second nonoverlapping rectangle if supported. Zone cleaning currently uses shared vacuum-and-mop settings. Supervise the first run. Use **Save zone as plan** to reuse a verified zone.
 
