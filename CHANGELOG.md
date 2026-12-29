@@ -1,3 +1,10 @@
+## v0.28.25 - Freo Z Ultra individual room plans (card v0.23.15)
+
+- Thanks to [@panste13 in issue #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8177789109) for the screenshots and map clarification.
+- Restart Home Assistant and refresh the dashboard. Select rooms in Clean or Plans, then choose **Individual · 3× & coverage** under Room settings. Choose Vacuum or Mop per room, 1–3 cycles and Standard or Intensive coverage. Shared settings still offer 1× and 2×.
+- Save individual settings as a shortcut or weekly schedule. Existing schedules are unchanged. These commands are experimental. Supervise a manual run before enabling a schedule.
+- The vacuum entity reports individual options separately under `model_profile.cleaning_preferences.custom_rooms`. [Setup and testing guide](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.25/docs/features.md#individual-room-settings).
+
 ## v0.28.24 - Freo Ultra room controls and scheduling (card v0.23.14)
 
 - Thanks to [@panste13](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8163373884) for testing Freo Z Ultra schedules and Assist and sharing a custom job. Try individual Vacuum or Mop settings, up to three cycles and coverage per room on the dashboard. This experimental feature requires manual confirmation. Plans keep shared settings.

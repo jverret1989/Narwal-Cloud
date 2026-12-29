@@ -143,6 +143,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'freo_z_ultra_areas_enabled': self.live.z_ultra_areas_enabled,
                 'freo_x_ultra_rooms_enabled': self.live.x_ultra_rooms_enabled,
                 'freo_z_ultra_trial_modes': list(Z_ULTRA_PRESETS) if self.live.z_ultra_trial_enabled else [],
+                'freo_z_custom_plans_supported': self.live.plans is not None and self.live.profile.product_id == FREO_Z_ULTRA_PRODUCT_ID,
                 'freo_z_custom_rooms_supported': self.live.z_ultra_trial_enabled and self.live.profile.product_id == FREO_Z_ULTRA_PRODUCT_ID,
                 'freo_z_ultra_room_settings': self.live.z_ultra_trial_enabled,
                 'freo_z_ultra_start_block': self.live.clean_start_block_reason(z_ultra_trial=True) if self.live.z_ultra_trial_enabled else None,

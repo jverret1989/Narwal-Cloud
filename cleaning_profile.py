@@ -57,7 +57,12 @@ PROFILES[FREO_Z_ULTRA_PRODUCT_ID] = {
     'fan': [[1, 'Noise Reduction'], [2, 'Standard'], [3, 'Turbo'], [4, 'Max']],
     'humidity': [[1, 'Slightly dry'], [2, 'Standard'], [3, 'High']],
     'passes': [[1, '1×'], [2, '2×']],
-    'experimental': ['area_cleaning', 'scheduled_cleaning'],
+    'custom_rooms': {
+        'modes': ['Vacuum', 'Mop'], 'max_rooms': 16,
+        'passes': [[1, '1×'], [2, '2×'], [3, '3×']],
+        'coverage': [[1, 'Standard'], [2, 'Intensive']],
+    },
+    'experimental': ['area_cleaning', 'scheduled_cleaning', 'custom_rooms'],
 }
 
 
@@ -111,6 +116,10 @@ def validate_cleaning(profile, mode, fan, humidity, passes, room_preferences=Non
 
 
 def validate_plan_profile(profile, plan):
+    if plan.get('custom_settings') is not None:
+        if not profile.get('custom_rooms') or plan.get('allow_mop_drying'):
+            raise ValueError('Individual Freo Z Ultra plans require an idle dock and compatible model')
+        return
     if profile.get('room_plans'):
         if plan.get('allow_mop_drying'):
             raise ValueError('Freo room plans must wait for drying to finish')

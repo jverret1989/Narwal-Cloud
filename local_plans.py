@@ -15,7 +15,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN
-from .advanced_protocol import MODES, validate_room_preferences
+from .advanced_protocol import MODES, validate_room_preferences, validate_z_settings
 from .cleaning_profile import validate_plan_profile
 from .zone_protocol import MIN_SIDE, MAX_SIDE, zone_rectangles
 from .control_protocol import CleanStartDeferred, clean_start_block
@@ -23,7 +23,7 @@ from .control_protocol import CleanStartDeferred, clean_start_block
 _LOGGER = logging.getLogger(__name__)
 MAX_PLANS = 20
 FIELDS = {'name','map_id','rooms','mode','fan','humidity','passes','days','time','enabled'}
-OPTIONAL_FIELDS = {'room_preferences','zone','zone_grid','zone_schedule_confirmed','precision','smart_clean'}
+OPTIONAL_FIELDS = {'custom_settings','room_preferences','zone','zone_grid','zone_schedule_confirmed','precision','smart_clean'}
 POLICY_DEFAULTS = {'allow_mop_drying':False, 'busy_retry_minutes':0, 'missed_recovery_minutes':0}
 RESULTS = {'attempting','acknowledged','failed_or_unconfirmed','skipped_overlap','skipped_busy','waiting_busy','expired_busy','waiting_connection','expired_connection','cancelled_pending'}
 ID_RE = re.compile(r'[0-9a-f]{32}\Z')
@@ -43,7 +43,12 @@ def validate_plan(data):
     if type(mid) is not int or not 0 < mid < 2**31 or not isinstance(rooms,list) or not 0 <= len(rooms) <= 250 or any(type(r) is not int or not 0<r<2**31 for r in rooms) or len(set(rooms))!=len(rooms):
         raise ValueError('Select unique rooms on a valid map')
     mode = data['mode']
-    if not isinstance(mode,str) or mode not in MODES:
+    if mode == 'Custom':
+        validate_z_settings(rooms, data.get('custom_settings'))
+        if (any(data.get(k) is not None for k in ('zone','precision','smart_clean','room_preferences'))
+                or data['allow_mop_drying'] or (data['fan'],data['humidity'],data['passes']) != (2,2,1)):
+            raise ValueError('Individual rooms cannot use shared options or interrupt drying')
+    elif data.get('custom_settings') is not None or not isinstance(mode,str) or mode not in MODES:
         raise ValueError('Invalid cleaning mode')
     for key, choices in [('fan',range(1,6)),('humidity',range(1,4)),('passes',(1,2,3))]:
         if type(data[key]) is not int or data[key] not in choices:
@@ -254,6 +259,8 @@ class LocalPlans:
                 if 'allow_mop_drying' not in params['plan']:
                     plan['allow_mop_drying']=old.get('allow_mop_drying',False) if old else not self.live.profile.cleaning().get('room_plans')
                 if old is not None:
+                    if old.get('custom_settings') and 'custom_settings' not in params['plan']:
+                        raise ServiceValidationError('Update the card before editing individual Freo settings.')
                     if old.get('zone') is not None and 'zone' not in params['plan']:
                         raise ServiceValidationError('Update the card before editing a zone plan.')
                     if old.get('room_preferences') is not None and 'room_preferences' not in params['plan']:
@@ -331,7 +338,9 @@ class LocalPlans:
             kwargs=dict(expected_map_id=plan['map_id'],allow_mop_drying=not scheduled or plan.get('allow_mop_drying',False))
             if self.live.profile.cleaning().get('room_plans'):
                 kwargs.update(z_ultra_plan=True, allow_mop_drying=False)
-            if plan.get('zone') is not None:
+            if plan.get('custom_settings') is not None:
+                await self.live.async_start_clean(plan['rooms'], 'Custom', custom_settings=plan['custom_settings'], **kwargs)
+            elif plan.get('zone') is not None:
                 if scheduled and not plan.get('zone_schedule_confirmed'): raise ServiceValidationError('Zone schedule not confirmed')
                 await self.live.async_start_clean(None,plan['mode'],plan['fan'],plan['humidity'],plan['passes'],zone=plan['zone'],expected_grid=plan['zone_grid'],**kwargs)
             else:

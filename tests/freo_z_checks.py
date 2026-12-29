@@ -220,8 +220,18 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
     async def test_z_plan_schedule(self):
         await self._plan_schedule(FREO_Z_ULTRA_PRODUCT_ID)
 
-    async def _plan_schedule(self,product):
-        from datetime import datetime, timedelta
+    async def test_z_individual_schedule(self):
+        await self._plan_schedule(FREO_Z_ULTRA_PRODUCT_ID, individual=True)
+
+    async def test_z_individual_manual(self):
+        await self._plan_schedule(FREO_Z_ULTRA_PRODUCT_ID, individual=True, manual=True)
+
+    async def test_x_rejects_individual_schedule(self):
+        await self._plan_schedule(FREO_X_ULTRA_PRODUCT_ID, individual=True)
+
+    async def _plan_schedule(self,product,individual=False,manual=False):
+        from integration.advanced_protocol import z_custom_payload
+        from datetime import datetime, timedelta, timezone
         from integration import local_plans
         self.robot(product,enabled=False)
         live = self.live
@@ -234,7 +244,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         async def persist(rows):
             plans.plans = rows
         plans._save = persist
-        start = datetime(2026, 12, 28, 9, 0)
+        start = datetime(2026, 12, 28, 9, 0, tzinfo=timezone.utc)
         plan = dict(name="Morning",map_id=7,rooms=[9,8],mode="Vacuum",fan=2,humidity=2,
                     passes=2,days=[start.weekday()],time="09:01",enabled=True)
         with patch.object(local_plans, "dt_util") as clock:
@@ -242,14 +252,39 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             for bad in (dict(passes=3,mode="Vacuum and mop"),dict(allow_mop_drying=True),dict(fan=5)):
                 with self.assertRaises(HAError):
                     await plans.command("save_plan", {"plan": {**plan, **bad}})
+            if individual:
+                settings = {"9":dict(mode="Vacuum",fan=3,passes=3,coverage=2),
+                            "8":dict(mode="Mop",humidity=2,passes=1,coverage=1)}
+                plan.update(mode="Custom",custom_settings=settings,passes=1,enabled=not manual)
+                if product == FREO_X_ULTRA_PRODUCT_ID:
+                    with self.assertRaises(HAError):
+                        await plans.command("save_plan", {"plan": plan})
+                    self.assertFalse(plans.plans)
+                    return
+                self.assertEqual(live.profile.cleaning()["custom_rooms"]["passes"][-1][0],3)
+                for bad in (dict(mode="Vacuum"),dict(allow_mop_drying=True),dict(custom_settings={}),
+                            dict(custom_settings={**settings,"9":{**settings["9"],"coverage":3}})):
+                    with self.assertRaises(HAError):
+                        await plans.command("save_plan", {"plan": {**plan,**bad}})
             await plans.command("save_plan", {"plan": plan})
+            if individual:
+                plans.store.async_load = AsyncMock(return_value={"plans":list(plans.plans.values())})
+                plans.plans = {}
+                await plans.load()
+                self.assertIsNone(plans.error)
+                self.assertEqual(next(iter(plans.plans.values()))["custom_settings"],settings)
+            if manual:
+                await plans.command("run_plan", {"id":next(iter(plans.plans))})
+                self.assertEqual(self.writes(), [z_custom_payload(self.map,[9,8],settings)])
+                return
             self.assertFalse(next(iter(plans.plans.values()))["allow_mop_drying"])
             self.assertFalse(self.writes())
             due = start + timedelta(minutes=1)
             clock.now.return_value = clock.utcnow.return_value = due
             await plans.tick(due)
             await plans.tick(due)
-            self.assertEqual(self.writes(), [start_payload(self.map, [9,8], "Vacuum", 2,2,2)])
+            expected = z_custom_payload(self.map,[9,8],settings) if individual else start_payload(self.map,[9,8],"Vacuum",2,2,2)
+            self.assertEqual(self.writes(), [expected])
 
     def test_observed_settings(self):
         from integration.advanced_protocol import blob, pb_int, decode_current_task

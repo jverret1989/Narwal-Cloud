@@ -1439,8 +1439,9 @@ class LiveStatus:
         if not self.maps_enabled or not self.controls_enabled:
             raise ServiceValidationError('Enable map and vacuum controls first.')
         if custom_settings is not None:
-            if (not self.z_ultra_trial_enabled or self.profile.product_id != FREO_Z_ULTRA_PRODUCT_ID
-                    or not z_ultra_trial or area_rooms or z_ultra_plan or mode != 'Custom'
+            permitted = (self.plans is not None if z_ultra_plan else self.z_ultra_trial_enabled)
+            if (not permitted or self.profile.product_id != FREO_Z_ULTRA_PRODUCT_ID
+                    or z_ultra_trial == z_ultra_plan or area_rooms or mode != 'Custom'
                     or type(expected_map_id) is not int or expected_map_id <= 0
                     or not isinstance(rooms, list) or not 1 <= len(rooms) <= 16
                     or any(type(r) is not int or not 0 < r < 2**31 for r in rooms)

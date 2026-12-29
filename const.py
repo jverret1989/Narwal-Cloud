@@ -16,7 +16,7 @@ OPTION_CLEANING_PREFERENCES = "cleaning_preferences"
 OPTION_Z_ULTRA_TRIAL = "freo_z_ultra_room_trial"
 OPTION_Z_ULTRA_AREAS = "freo_z_ultra_areas"
 OPTION_X_ULTRA_ROOMS = "freo_x_ultra_rooms"
-VERSION = "0.28.24"
+VERSION = "0.28.25"
 
 OPTION_RESET = "maintenance_resets"
 OPTION_MAP = "map_controls"

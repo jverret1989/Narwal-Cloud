@@ -123,13 +123,27 @@ def validate_room_preferences(value, rooms, mode):
 
 def z_custom_payload(snapshot, rooms, settings):
     """Issue #4, Freo Z Ultra task type 5. Bind each setting to its room ID."""
-    if not isinstance(settings, dict) or set(settings) != {str(r) for r in rooms}:
-        raise ValueError('Missing or extra room preferences')
+    validate_z_settings(rooms, settings)
     allowed = set(snapshot['rooms']) - set(snapshot['blocked'])
-    if not rooms or len(set(rooms)) != len(rooms) or not set(rooms) <= allowed:
+    if not set(rooms) <= allowed:
         raise ValueError('Invalid custom room selection')
     body = pb_int(1, snapshot['map_id'])
     for order, rid in enumerate(rooms, 1):
+        pref = settings[str(rid)]
+        vacuum = pref['mode'] == 'Vacuum'
+        level = 'fan' if vacuum else 'humidity'
+        param = (pb_int(1, 2 if vacuum else 3) + pb_int(2 if vacuum else 4, pref[level])
+                 + pb_int(5 if vacuum else 6, pref['passes']) + pb_int(8, pref['coverage']))
+        body += blob(2, blob(1, pb_int(1, 1) + pb_int(2, rid)) + blob(2, param) + pb_int(3, order))
+    return blob(1, body + pb_int(5, 5))
+
+
+def validate_z_settings(rooms, settings):
+    if not 1 <= len(rooms) <= 16 or len(set(rooms)) != len(rooms):
+        raise ValueError('Choose 1 to 16 distinct rooms')
+    if not isinstance(settings, dict) or set(settings) != {str(r) for r in rooms}:
+        raise ValueError('Missing or extra room preferences')
+    for rid in rooms:
         pref = settings[str(rid)]
         if not isinstance(pref, dict) or pref.get('mode') not in ('Vacuum', 'Mop'):
             raise ValueError('Choose Vacuum or Mop for each room')
@@ -140,10 +154,6 @@ def z_custom_payload(snapshot, rooms, settings):
             type(pref[k]) is not int or not 1 <= pref[k] <= limit for k, limit in limits.items()
         ):
             raise ValueError('Invalid room preference')
-        param = (pb_int(1, 2 if vacuum else 3) + pb_int(2 if vacuum else 4, pref[level])
-                 + pb_int(5 if vacuum else 6, pref['passes']) + pb_int(8, pref['coverage']))
-        body += blob(2, blob(1, pb_int(1, 1) + pb_int(2, rid)) + blob(2, param) + pb_int(3, order))
-    return blob(1, body + pb_int(5, 5))
 
 
 def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2, passes=1, room_preferences=None, precision=None, smart_clean=None):
