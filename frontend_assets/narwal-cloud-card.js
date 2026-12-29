@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.23.13 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.14 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -119,6 +119,13 @@ class NarwalCloudCard extends HTMLElement {
       ['Vacuum and mop','mdi:robot-vacuum-variant',3,1]
     ].filter(([mode])=>a.freo_z_ultra_trial_modes.includes(mode));
     if(!presets.length)return;
+    if(a.freo_z_custom_rooms_supported===true && this._profile(a).name==='Freo Z Ultra'){
+      clean.append(this._button(this._customZ?'Use shared settings':'Individual room settings (experimental)','action',()=>{
+        this._customZ=this._customZ?null:{};
+        this._render();
+      }));
+      if(this._customZ)return this._customRoomControls(clean,actions,id,mapId,rooms,names,block);
+    }
     const xUltra=this._profile(a).name==='Freo X Ultra';
     const selectedMode=this._trialMode??(xUltra?'Vacuum':'Vacuum then mop');
     const [mode,,defaultFan,defaultHumidity]=presets.find(([name])=>name===selectedMode)||presets[0];
@@ -165,6 +172,26 @@ class NarwalCloudCard extends HTMLElement {
     const confirmation=names.join(' → ')+' — '+settings+'. The robot may start immediately. Stay nearby and stop it if the room or mode is wrong. Start now?';
     const label=rooms.length===1?'Start one room':'Start '+rooms.length+' rooms';
     actions.append(this._button(label,'start',()=>this._call('vacuum','send_command',id,{command:'freo_z_ultra_room_trial',params},confirmation),!!block));
+  }
+  _customRoomControls(clean,actions,id,mapId,rooms,names,block){
+    const settings={}, summary=[];
+    const coverage=[[1,'Standard'],[2,'Intensive']];
+    rooms.forEach((rid,i)=>{
+      const p=this._customZ[rid]??={mode:'Vacuum',fan:2,humidity:2,passes:1,coverage:1};
+      const level=p.mode==='Vacuum'?'fan':'humidity';
+      const label=level==='fan'?'Suction':'Mopping Humidity';
+      const title=(i+1)+'. '+names[i];
+      clean.append(this._el('strong','',title),
+        this._segments('Mode',[['Vacuum','Vacuum'],['Mop','Mop']],p.mode,x=>p.mode=x),
+        this._segments(label,this._options(level),p[level],x=>p[level]=x),
+        this._segments('Cleaning cycles',[[1,'1×'],[2,'2×'],[3,'3×']],p.passes,x=>p.passes=x),
+        this._segments('Coverage',coverage,p.coverage,x=>p.coverage=x));
+      settings[rid]={mode:p.mode,[level]:p[level],passes:p.passes,coverage:p.coverage};
+      summary.push([title,p.mode,p.passes+'×',label+' '+narwalLabel(this._options(level),p[level]),narwalLabel(coverage,p.coverage)+' coverage'].join(' · '));
+    });
+    const params={map_id:mapId,rooms,settings,experimental_confirmed:true};
+    const confirmation=['Experimental individual room settings',...summary,'Stay nearby and stop if the room or mode is wrong. Start now?'].join('\n');
+    actions.append(this._button('Start custom cleaning','start',()=>this._call('vacuum','send_command',id,{command:'freo_z_custom_rooms',params},confirmation),!!block||!rooms.length||rooms.length>16));
   }
   async _call(domain,service,id,data={},confirmation=''){
     if(this._busy||!this._hass||!id)return;
@@ -497,7 +524,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.13'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.14'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));
@@ -570,7 +597,7 @@ class NarwalCloudCard extends HTMLElement {
     for(const p of plans){
       const editing=!!this._planDraft&&this._planDraftId===p.id;
       const section=this._el('div','settings plan-entry'+(p.time?(p.enabled?' is-scheduled':' is-paused'):' is-shortcut')+(editing?' is-editing':''));section.dataset.planId=String(p.id);if(editing)editorHost=section;const heading=this._el('div','plan-heading');
-      const copy=this._el('div','plan-copy');copy.append(this._el('strong','',p.name),this._el('small','',planName(p)),this._el('small','',p.room_preferences?`${p.mode} · Individual room preferences`:`${p.mode} · ${p.passes}× · Suction ${narwalLabel(this._suctionOptions(p.fan),p.fan)} · Humidity ${narwalLabel(this._options('humidity'),p.humidity)}${p.precision!=null?` · ${narwalLabel(this._options('precision'),p.precision)} precision`:""}`));
+      const copy=this._el('div','plan-copy');copy.append(this._el('strong','',p.name),this._el('small','',planName(p)),this._el('small','',p.room_preferences?`${p.mode} · Individual room preferences`:`${p.mode} · ${p.passes}×${p.mode==='Mop'?'':' · Suction '+narwalLabel(this._suctionOptions(p.fan),p.fan)}${p.mode==='Vacuum'?'':' · Humidity '+narwalLabel(this._options('humidity'),p.humidity)}${p.precision!=null?` · ${narwalLabel(this._options('precision'),p.precision)} precision`:""}`));
       heading.append(copy);const status=this._el('span','plan-status'+(p.time&&p.enabled?' active':''),p.time?(p.enabled?'Scheduled':'Paused'):'Shortcut');heading.append(status);section.append(heading);const details=this._el('div','plan-detail-content');
       if(p.time){const timing=this._el('div','plan-time');const clock=this._el('ha-icon');clock.setAttribute('icon','mdi:calendar-clock');clock.setAttribute('aria-hidden','true');timing.append(clock,this._el('span','',`${p.time} · ${p.days.map(d=>dayNames[d]).join(', ')}`));section.append(timing);details.append(this._el('small','plan-note',`${p.allow_mop_drying?'May interrupt mop drying':'Wait for drying to finish'} · Busy retry: ${p.busy_retry_minutes||0} min · Missed recovery: ${p.missed_recovery_minutes||0} min`));}
       else details.append(this._el('small','plan-note','Manual shortcut'));
@@ -587,7 +614,7 @@ class NarwalCloudCard extends HTMLElement {
     }
     if(!plans.length)panel.append(this._el('div','message','No saved shortcuts or schedules yet.'));
     if(!supportedPlans)return panel;
-    if(roomPlans)panel.append(this._el('small','plan-note','Run a shortcut manually before scheduling. Freo Z Ultra plans wait for dock cycles to finish or skip the run according to your retry settings.'));
+    if(roomPlans)panel.append(this._el('small','plan-note','Run a shortcut manually before scheduling. Room plans wait for dock cycles to finish or skip the run according to your retry settings.'));
     if(!this._planDraft){panel.append(this._button('+ New cleaning plan','start',()=>{this._planDraft={name:'',map_id:mid,rooms:[],mode:roomPlans?'Vacuum':modes.includes(this._mode)?this._mode:modes[0]||'Vacuum',fan:this._fan,humidity:this._humidity,passes:this._passes,precision:this._precision,smart_clean:false,days:[],time:null,enabled:false,allow_mop_drying:!roomPlans,busy_retry_minutes:0,missed_recovery_minutes:0};this._planDraftId=null;this._editingZonePlan=false;this._render();},!canEdit||!validMap||plans.length>=20));return panel;}
     if(this._planDraftId!=null&&!editorHost){panel.append(this._el('div','message','The plan being edited is no longer in the saved list.'),this._button('Discard draft','action',()=>{this._planDraft=null;this._planDraftId=null;this._editingZonePlan=false;this._render();}));return panel;}
     const d=this._planDraft, form=this._el('div','settings plan-form'+(editorHost?' inline-plan-form':''));const formTitle=this._el('strong','plan-form-title',editorHost?'Edit cleaning plan':'New cleaning plan');formTitle.tabIndex=-1;form.append(formTitle);
@@ -691,14 +718,14 @@ class NarwalCloudCard extends HTMLElement {
     const eligible=rooms.filter(([id])=>!blocked.has(id));
     const key=JSON.stringify([this._config.entity,trial,this._singleRoom,ma.map_id,eligible.map(([id])=>id).sort()]);
     const zoneKey=JSON.stringify([ma.map_id,ma.vector_map?.zone_grid]);if(zoneKey!==this._zoneKey){this._zone=null;this._zoneKey=zoneKey;}
-    if(key!==this._mapKey){this._trialMode=undefined;this._trialPrefs={};this._roomPreferences=null;this._selected.clear();this._preferencesOpen=false;this._mapKey=key;}
+    if(key!==this._mapKey){this._customZ=null;this._trialMode=undefined;this._trialPrefs={};this._roomPreferences=null;this._selected.clear();this._preferencesOpen=false;this._mapKey=key;}
     const state=v?.state||'unavailable', available=this._available(v), idle=available&&['idle','docked'].includes(state)&&a.robot_activity==='Idle';
     const paused=available&&state==='paused', cleaning=available&&state==='cleaning';
     const fresh=available&&!['Cached','Unavailable'].includes(a.data_freshness);
     const job=fresh&&a.active_job&&Number(a.active_job.map_id)===Number(ma.map_id)?a.active_job:null;
     const running=fresh&&(cleaning||paused||state==='returning'||!!a.active_job);
     this._cleanLocked=running||!selectable;
-    if(running||!selectable){this._roomPreferences=null;this._zone=null;this._zoneMode=false;this._selected.clear();this._preferencesOpen=false;if(running)this._previewMap=null;}
+    if(running||!selectable){this._customZ=null;this._roomPreferences=null;this._zone=null;this._zoneMode=false;this._selected.clear();this._preferencesOpen=false;if(running)this._previewMap=null;}
     const reportedRoom=String(Number(a.map_id)===Number(ma.map_id)?ma.display_overlay?.room??a.current_job_room??'':'');
     const jobRooms=running?new Set((job&&Array.isArray(job.rooms)?job.rooms.map(String):cleaning||paused?[reportedRoom]:[]).filter(id=>rooms.some(([r])=>r===id))):null;
     const pauseAllowed=fresh&&cleaning&&(a.can_pause_cleaning??true);
@@ -776,9 +803,9 @@ class NarwalCloudCard extends HTMLElement {
     if(running&&jobRooms?.size&&!job?.zones?.length){const progress=this._el('div','room-job-list');const current=String(a.current_job_room??ma.display_overlay?.room??'');for(const rid of jobRooms){const row=this._el('div','room-job-row'+(String(rid)===current?' current':''));const ico=this._el('ha-icon');ico.setAttribute('icon',String(rid)===current?'mdi:robot-vacuum':'mdi:circle-outline');const p=job?.pass_timeline?.[rid];const note=p&&Number.isInteger(p.total)&&Number.isInteger(p.ended)&&Number.isInteger(p.started)?(p.ended===p.total?`${p.ended}/${p.total} passes ended`:String(rid)===current&&p.started?`Pass ${p.started}/${p.total} · ${p.ended} ended`:p.started?`${p.ended}/${p.total} passes ended`:`${p.total} pass${p.total===1?'':'es'} assigned`):(String(rid)===current?(a.last_known_room?'Last known room':'Current room'):'Assigned');row.append(ico,this._el('span','',ma.rooms?.[rid]||a.rooms?.[rid]||`Room ${rid}`),this._el('small','',note));progress.append(row);}roomCopy.append(progress);}
     if(!running&&this._zoneMode){roomHead.append(this._button('Clear','link',()=>{this._zone=null;this._preferencesOpen=false;this._render();},!this._zone));}
     else if(!running&&trial&&!this._singleRoom){
-      roomHead.append(this._button('Clear','link',()=>{this._selected.clear();this._render();},!this._selected.size));
+      roomHead.append(this._button('Clear','link',()=>{this._customZ=null;this._selected.clear();this._render();},!this._selected.size));
     }
-    else if(!running&&!trial){roomHead.append(this._button('All rooms','link',()=>{if(!this._selected.size)this._preferencesOpen=true;this._selected=new Set(eligible.map(([id])=>id));this._render();},!eligible.length),this._button('Clear','link',()=>{this._selected.clear();this._preferencesOpen=false;this._render();},!this._selected.size));}
+    else if(!running&&!trial){roomHead.append(this._button('All rooms','link',()=>{if(!this._selected.size)this._preferencesOpen=true;this._selected=new Set(eligible.map(([id])=>id));this._render();},!eligible.length),this._button('Clear','link',()=>{this._customZ=null;this._selected.clear();this._preferencesOpen=false;this._render();},!this._selected.size));}
     if(mapEnabled&&!preview&&(selectable||running))clean.append(roomHead);
     if(trial&&mapEnabled&&!preview&&!running){
       const chips=this._el('div','chips');

@@ -19,7 +19,7 @@ from paho.mqtt.subscribeoptions import SubscribeOptions
 
 from .live_protocol import TOPICS, auth_frame, base_values, decode_response, decode_status, drying_values, cleaning_values, pb_int, pb_string
 from .const import OPTION_VACUUM_CONTROLS, OPTION_STATION_CONTROLS, OPTION_CLEANING_PREFERENCES, OPTION_RESET, OPTION_MAP, OPTION_HISTORY, DOMAIN, OPTION_MAP_AUTO, OPTION_MAP_CACHE
-from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, CURRENT_TASK_TOPIC, decode_current_task, decode_map, render_png, start_payload, reset_payload, reset_item
+from .advanced_protocol import MAP_TOPIC, START_TOPIC, RESET_TOPIC, CURRENT_TASK_TOPIC, decode_current_task, decode_map, render_png, start_payload, z_custom_payload, reset_payload, reset_item
 from .history_tracker import HistoryTracker
 from . import reset_verification as reset_check
 from .filter_probe import INFO_TOPIC, compare, decode_attention, reply_shape, snapshot
@@ -1325,7 +1325,7 @@ class LiveStatus:
             return PAUSED_DOCK_MESSAGE
         if not self.maps_enabled or not self.controls_enabled:
             return 'Enable map and vacuum controls first.'
-        room_plan = self.profile.product_id == FREO_Z_ULTRA_PRODUCT_ID and self.plans is not None
+        room_plan = self.profile.product_id in ROOM_TRIAL_PRODUCT_IDS and self.plans is not None
         if not room_plan and not (z_ultra_trial and self.z_ultra_trial_enabled) and not self.profile.cleaning(self.capability_flags)['configured_cleaning']:
             return 'Configured cleaning is not verified for this robot model.'
         if not self.base_is_fresh():
@@ -1435,23 +1435,37 @@ class LiveStatus:
             return await self._fetch_map_locked()
 
     @single_flight(action_key)
-    async def async_start_clean(self, rooms=None, mode=None, fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True, zone=None, expected_grid=None, room_preferences=None, precision=None, smart_clean=None, z_ultra_trial=False, area_rooms=False, mapped_names=None, z_ultra_plan=False):
+    async def async_start_clean(self, rooms=None, mode=None, fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True, zone=None, expected_grid=None, room_preferences=None, precision=None, smart_clean=None, z_ultra_trial=False, area_rooms=False, mapped_names=None, z_ultra_plan=False, custom_settings=None):
         if not self.maps_enabled or not self.controls_enabled:
             raise ServiceValidationError('Enable map and vacuum controls first.')
-        if area_rooms:
+        if custom_settings is not None:
+            if (not self.z_ultra_trial_enabled or self.profile.product_id != FREO_Z_ULTRA_PRODUCT_ID
+                    or not z_ultra_trial or area_rooms or z_ultra_plan or mode != 'Custom'
+                    or type(expected_map_id) is not int or expected_map_id <= 0
+                    or not isinstance(rooms, list) or not 1 <= len(rooms) <= 16
+                    or any(type(r) is not int or not 0 < r < 2**31 for r in rooms)
+                    or any(v is not None for v in (fan, humidity, zone, expected_grid, room_preferences, precision, smart_clean))):
+                raise ServiceValidationError('Invalid custom room request or dashboard cleaning disabled.')
+            from copy import deepcopy
+            rooms, custom_settings = list(rooms), deepcopy(custom_settings)
+            allow_mop_drying = False
+        elif area_rooms:
             if (not self.area_rooms_enabled or self.profile.product_id not in ROOM_TRIAL_PRODUCT_IDS
                     or z_ultra_trial or type(expected_map_id) is not int or expected_map_id <= 0
                     or not isinstance(rooms, list) or not rooms
                     or any(type(r) is not int or r <= 0 for r in rooms) or len(set(rooms)) != len(rooms)
                     or mode not in X_ULTRA_ROOM_MODES or type(passes) is not int or passes != 1
-                    or any(v is not None for v in (fan, humidity, zone, expected_grid, room_preferences, precision, smart_clean))):
+                    or any(v is not None for v in (zone, expected_grid, room_preferences, precision, smart_clean))):
                 raise ServiceValidationError('Unsupported area cleaning request. No action sent.')
             rooms = list(rooms)
             # The reference uses normal (2) as its fallback for both controls.
-            fan = humidity = 2
+            fan = 2 if fan is None else fan
+            humidity = 2 if humidity is None else humidity
+            if not z_ultra_settings_allowed(mode, fan, humidity, passes):
+                raise ServiceValidationError('Invalid suction or humidity.')
             allow_mop_drying = False
         elif z_ultra_trial or z_ultra_plan:
-            permitted = (self.plans is not None and self.profile.product_id == FREO_Z_ULTRA_PRODUCT_ID
+            permitted = (self.plans is not None and self.profile.product_id in ROOM_TRIAL_PRODUCT_IDS
                          if z_ultra_plan else self.z_ultra_trial_enabled)
             if (not permitted or self.profile.product_id not in ROOM_TRIAL_PRODUCT_IDS
                     or type(expected_map_id) is not int or expected_map_id <= 0
@@ -1486,7 +1500,14 @@ class LiveStatus:
             # Settings unused for this mode are not transmitted.
             if mode == 'Mop': fan = 2
             if mode == 'Vacuum': humidity = 2
-            if mode != 'Vacuum' and (base.get('clean_water_tank_code') != 1 or base.get('dirty_water_tank_code') != 1):
+            needs_water = mode != 'Vacuum'
+            if custom_settings is not None:
+                try:
+                    payload = z_custom_payload(snapshot, rooms, custom_settings)
+                except ValueError as err:
+                    raise ServiceValidationError(str(err)) from None
+                needs_water = any(p['mode'] == 'Mop' for p in custom_settings.values())
+            if needs_water and (base.get('clean_water_tank_code') != 1 or base.get('dirty_water_tank_code') != 1):
                 raise ServiceValidationError('Both water tanks must report normal for mopping.')
             try:
                 if not (z_ultra_trial or area_rooms or z_ultra_plan):
@@ -1495,7 +1516,7 @@ class LiveStatus:
                     if rooms is not None or room_preferences is not None or precision is not None or smart_clean is not None or not self.profile.has_tanks() or self.capability_flags.get('multi_zone_clean') is False:
                         raise ValueError('Zone cleaning not supported')
                     payload = await self.hass.async_add_executor_job(zone_start_payload,snapshot,zone,expected_grid,mode,fan,humidity,passes)
-                else:
+                elif custom_settings is None:
                     payload = start_payload(snapshot, rooms, mode, fan, humidity, passes, room_preferences, precision, smart_clean)
             except (ValueError, TypeError, KeyError) as err:
                 raise ServiceValidationError(str(err)+'. No action sent.' if zone is not None and isinstance(err,ValueError) else 'Invalid or restricted rooms or cleaning preferences. No action sent.') from None

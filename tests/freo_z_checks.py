@@ -151,10 +151,79 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         await self.vacuum.async_clean_segments(["7:9"])
         self.assertEqual(self.writes(), [start_payload(self.map, [9], "Vacuum", 2, 2, 1)])
 
+    async def test_custom_settings(self):
+        from integration.advanced_protocol import decode_current_task, pb_int
+        args = dict(map_id=7, rooms=[9,8], experimental_confirmed=True, settings={
+            "9":dict(mode="Vacuum",fan=3,passes=3,coverage=2),
+            "8":dict(mode="Mop",humidity=2,passes=2,coverage=1)})
+        async def send(**changes):
+            await self.vacuum.async_send_command("freo_z_custom_rooms", {**args, **changes})
+        for product,enabled in [(FREO_X_ULTRA_PRODUCT_ID,True),(FREO_Z_ULTRA_PRODUCT_ID,False)]:
+            self.robot(product, enabled)
+            with self.assertRaises(HAError):
+                await send()
+            self.assertFalse(self.writes())
+        self.robot()
+        for change in [dict(map_id=1),dict(rooms=[9,9]),dict(settings={}),dict(experimental_confirmed=False)]:
+            with self.assertRaises(HAError):
+                await send(**change)
+        for bad in [dict(fan=True),dict(passes=4),dict(humidity=1),dict(coverage=0)]:
+            with self.assertRaises(HAError):
+                await send(settings={**args["settings"],"9":{**args["settings"]["9"], **bad}})
+        self.map["blocked"] = [8]
+        with self.assertRaises(HAError):
+            await send()
+        self.map["blocked"] = []
+        self.base["dirty_water_tank_code"] = 2
+        with self.assertRaises(HAError):
+            await send()
+        self.assertFalse(self.writes())
+        self.base["dirty_water_tank_code"] = 1
+        await send()
+        payload, = self.writes()
+        self.assertEqual(payload[0], 10)
+        reply = pb_int(1,1) + bytes([18]) + payload[1:]
+        job = decode_current_task(reply, include_settings=True)
+        self.assertEqual(job["rooms"], [9,8])
+        self.assertEqual(job["reported_settings"], dict(task_type=5,in_room_order=[
+            dict(mode=2,fan=3,vacuum_cycles=3,overlap=2),
+            dict(mode=3,humidity=2,mop_cycles=2,overlap=1)]))
+
+    async def test_explicit_mop_area(self):
+        self.robot(enabled=False, **{OPTION_Z_ULTRA_AREAS: True})
+        self.vacuum.registry_entry = NS(options={"vacuum":{"area_mapping":{"hall":["7:8"]}}})
+        self.vacuum.last_seen_segments = await self.vacuum.async_get_segments()
+        for area in ("other", "hall"):
+            self.map["rooms"][8] = "changed"
+            with self.assertRaises(HAError):
+                await self.vacuum.async_send_command("mop_area", {"area_id":area})
+        self.assertFalse(self.writes())
+        self.map["rooms"][8] = "demo"
+        await self.vacuum.async_send_command("mop_area", {"area_id":"hall"})
+        self.assertEqual(self.writes(), [start_payload(self.map,[8],"Mop",2,2,1)])
+
+    async def test_x_levels_and_names(self):
+        from integration.advanced_protocol import distinct_room_names
+        self.assertEqual(distinct_room_names({2:"Bath",7:"Bath",8:"Hall"}),
+                         {2:"Bath (ID 2)",7:"Bath (ID 7)",8:"Hall"})
+        self.robot(FREO_X_ULTRA_PRODUCT_ID, **{OPTION_X_ULTRA_ROOMS:True})
+        args = dict(map_id=7, rooms=[9,8], mode="Vacuum and mop", fan=3, humidity=3)
+        for bad in [dict(mode="Mop"),dict(mode="Vacuum"),dict(fan=True),dict(humidity=4),dict(fan=5)]:
+            with self.assertRaises(HAError):
+                await self.vacuum.async_send_command("clean_rooms", {**args,**bad})
+        await self.vacuum.async_send_command("clean_rooms", args)
+        self.assertEqual(self.writes(),[start_payload(self.map,[9,8],"Vacuum and mop",3,3,1)])
+
+    async def test_x_plan_schedule(self):
+        await self._plan_schedule(FREO_X_ULTRA_PRODUCT_ID)
+
     async def test_z_plan_schedule(self):
+        await self._plan_schedule(FREO_Z_ULTRA_PRODUCT_ID)
+
+    async def _plan_schedule(self,product):
         from datetime import datetime, timedelta
         from integration import local_plans
-        self.robot(enabled=False)
+        self.robot(product,enabled=False)
         live = self.live
         with patch.object(local_plans, "Store"):
             live.plans = plans = local_plans.LocalPlans(live)

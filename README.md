@@ -56,7 +56,7 @@ In the card, open Settings → About Narwal – Cloud to see the product ID, act
 | --- | --- |
 | Narwal Flow 2 | Development model; partial real-device validation, ongoing testing |
 | Narwal Flow | Not verified; testers welcome |
-| Freo Z Ultra (`hEA7OEshlx`) | [Community testing](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8147397966) covers four room modes, ordered vacuuming, Max suction and two vacuum passes. [Local plans, weekly schedules and Assist](docs/features.md#freo-z-ultra-room-cleaning) are available for supervised testing. Ordinary Start remains resume-only. |
+| Freo Z Ultra (`hEA7OEshlx`) | [Community testing](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8147397966) covers four room modes, ordered vacuuming, Max suction and two vacuum passes. A tester also confirmed weekly schedules and vacuuming via Assist. [Individual room settings](docs/features.md#individual-room-settings) and [voice mopping](docs/features.md#explicit-mopping-by-voice) are experimental. Ordinary Start remains resume-only. |
 | Freo X Ultra (`EHf6cRNRGT`) | [Community report #3](https://github.com/jverret1989/Narwal-Cloud/issues/3) confirms US login, consumables, telemetry, errors, maps, history and settings reads. [@noanflaherty tested single-room Vacuum and Vacuum and mop](https://github.com/jverret1989/Narwal-Cloud/pull/5). |
 | Freo Z, Z10 series, Freo X and X Plus | Not verified. Testers welcome. |
 | Other Narwal models | Unknown; testers welcome |
@@ -69,7 +69,7 @@ For product ID `EHf6cRNRGT`, the optional [room cleaning and Assist trial](docs/
 
 On firmware `v01.09.01.00`, the [issue #3 tester](https://github.com/jverret1989/Narwal-Cloud/issues/3) reported **Vacuum and mop** and **Vacuum then mop**, each with Freo Mind or Custom settings. Custom offers Noise Reduction, Standard, Turbo and Max suction, plus Slightly dry, Standard and High mop humidity.
 
-With Standard suction and High humidity selected in the app, both Home Assistant sensors showed Normal (`raw_code` 2) while docked. These idle readings cannot establish the codes for an active clean. To help verify them, record the cleaning mode, Custom selections and both sensors’ `raw_code` values during an app-started clean while the robot is vacuuming and mopping. Omit device identifiers and maps.
+[Issue #3](https://github.com/jverret1989/Narwal-Cloud/issues/3#issuecomment-8165854093) confirms multi-room Vacuum and mop. The suction reading can take a couple of minutes to update. Try [optional suction and humidity, local plans and mapped voice mopping](docs/features.md#freo-x-ultra-room-cleaning-and-assist) under supervision. Check room IDs before starting, especially when app names are missing.
 
 ## Installation
 

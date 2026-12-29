@@ -2,7 +2,7 @@
 from homeassistant.components.vacuum import StateVacuumEntity, VacuumActivity, VacuumEntityFeature
 from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN, VERSION, OPTION_Z_ULTRA_TRIAL
-from .cleaning_profile import ROOM_TRIAL_PRODUCT_IDS, Z_ULTRA_PAIRS, Z_ULTRA_PRESETS
+from .cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID, ROOM_TRIAL_PRODUCT_IDS, Z_ULTRA_PAIRS, Z_ULTRA_PRESETS
 from .cleaning_profile import X_ULTRA_ROOM_MODES
 from .zone_protocol import zone_rectangles
 from .control_protocol import activity_name, PREFERENCE_OPTIONS, command_allowed, paused_at_dock
@@ -143,6 +143,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'freo_z_ultra_areas_enabled': self.live.z_ultra_areas_enabled,
                 'freo_x_ultra_rooms_enabled': self.live.x_ultra_rooms_enabled,
                 'freo_z_ultra_trial_modes': list(Z_ULTRA_PRESETS) if self.live.z_ultra_trial_enabled else [],
+                'freo_z_custom_rooms_supported': self.live.z_ultra_trial_enabled and self.live.profile.product_id == FREO_Z_ULTRA_PRODUCT_ID,
                 'freo_z_ultra_room_settings': self.live.z_ultra_trial_enabled,
                 'freo_z_ultra_start_block': self.live.clean_start_block_reason(z_ultra_trial=True) if self.live.z_ultra_trial_enabled else None,
                 'settings_enabled':self.live.settings_enabled, 'settings_entities':self._settings_entities(),
@@ -196,6 +197,9 @@ class NarwalCloudVacuum(StateVacuumEntity):
         return [Segment(id=f"{m['map_id']}:{rid}",name=name) for rid,name in m['rooms'].items() if rid not in m['blocked']]
 
     async def async_clean_segments(self,segment_ids,**kwargs):
+        return await self._async_clean_mapped(segment_ids, 'Vacuum')
+
+    async def _async_clean_mapped(self, segment_ids, mode):
         try:
             if not isinstance(segment_ids, list) or any(not isinstance(x, str) for x in segment_ids):
                 raise ValueError('Invalid segments')
@@ -210,7 +214,7 @@ class NarwalCloudVacuum(StateVacuumEntity):
             saved = {s.id: s.name for s in (getattr(self, 'last_seen_segments', None) or [])}
             names = {r: saved[f'{m}:{r}'] for m, r in ids if f'{m}:{r}' in saved}
             return await self.live.async_start_clean(
-                rooms, 'Vacuum', expected_map_id=ids[0][0], area_rooms=True, mapped_names=names,
+                rooms, mode, expected_map_id=ids[0][0], area_rooms=True, mapped_names=names,
             )
         await self.live.async_start_clean(rooms,expected_map_id=ids[0][0])
 
@@ -221,6 +225,24 @@ class NarwalCloudVacuum(StateVacuumEntity):
             return await self.live.async_control('stop', clear_paused=True)
         if not self.live.maps_enabled and command not in ('resume_cleaning', 'stop_and_dock'):
             raise ServiceValidationError('Enable map controls to use this command.')
+        if command == 'mop_area':
+            if (not self.live.area_rooms_enabled or not isinstance(params, dict)
+                    or set(params) != {'area_id'} or not isinstance(params['area_id'], str) or not params['area_id']):
+                raise ServiceValidationError('Enable area control and supply one mapped area ID.')
+            options = self.registry_entry.options if self.registry_entry else {}
+            mapping = options.get('vacuum', {}).get('area_mapping', {})
+            segments = mapping.get(params['area_id'])
+            if not segments:
+                raise ServiceValidationError('Map this area to vacuum segments before mopping.')
+            return await self._async_clean_mapped(segments, 'Mop')
+        if command == 'freo_z_custom_rooms':
+            if (not isinstance(params, dict) or set(params) != {'map_id','rooms','settings','experimental_confirmed'}
+                    or params['experimental_confirmed'] is not True or not isinstance(params['settings'], dict)):
+                raise ServiceValidationError('Confirm individual room settings first.')
+            return await self.live.async_start_clean(
+                params['rooms'], 'Custom', expected_map_id=params['map_id'], z_ultra_trial=True,
+                custom_settings=params['settings'],
+            )
         if command == OPTION_Z_ULTRA_TRIAL:
             if isinstance(params, dict) and 'rooms' in params:
                 required = {'map_id', 'rooms', 'mode', 'passes', 'experimental_confirmed'}
@@ -288,10 +310,14 @@ class NarwalCloudVacuum(StateVacuumEntity):
         if command != 'clean_rooms' or not isinstance(params,dict):
             raise ServiceValidationError('Use clean_rooms with a params dictionary containing room IDs.')
         if self.live.area_rooms_enabled:
-            if set(params) != {'rooms', 'map_id', 'mode'} or params['mode'] not in X_ULTRA_ROOM_MODES:
+            if (set(params) - {'fan', 'humidity'} != {'rooms', 'map_id', 'mode'}
+                    or params['mode'] not in X_ULTRA_ROOM_MODES
+                    or ('fan' in params and (params['mode'] == 'Mop' or type(params['fan']) is not int))
+                    or ('humidity' in params and (params['mode'] == 'Vacuum' or type(params['humidity']) is not int))):
                 raise ServiceValidationError('Supply rooms, map_id and an explicit room cleaning mode.')
             return await self.live.async_start_clean(
-                params['rooms'], params['mode'], expected_map_id=params['map_id'], area_rooms=True,
+                params['rooms'], params['mode'], params.get('fan', 2), params.get('humidity', 2),
+                expected_map_id=params['map_id'], area_rooms=True,
             )
         rooms=params.get('rooms')
         if not isinstance(rooms,list) or not rooms:

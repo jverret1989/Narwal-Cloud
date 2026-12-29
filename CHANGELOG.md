@@ -1,3 +1,10 @@
+## v0.28.24 - Freo Ultra room controls and scheduling (card v0.23.14)
+
+- Thanks to [@panste13](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8163373884) for testing Freo Z Ultra schedules and Assist and sharing a custom job. Try individual Vacuum or Mop settings, up to three cycles and coverage per room on the dashboard. This experimental feature requires manual confirmation. Plans keep shared settings.
+- Thanks to [@hydrrrrra](https://github.com/jverret1989/Narwal-Cloud/issues/3#issuecomment-8165854093) for testing Freo X Ultra room commands. Try optional fan and humidity levels with `clean_rooms` and opt in to local shortcuts and weekly schedules. No schedule is created on update.
+- Duplicate map labels include room IDs. Review area mappings before cleaning. Saved plans show only relevant suction and humidity settings.
+- Restart Home Assistant and refresh the dashboard. For explicit voice mopping, [import the optional blueprint and map an area](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.24/docs/features.md#explicit-mopping-by-voice). Generic area requests still vacuum only. Supervise first runs.
+
 ## v0.28.23 - Freo Z Ultra plans and Assist (card v0.23.13)
 
 - Thanks to [@panste13 in issue #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8147397966) for verifying ordered two-room vacuuming, Max suction, two vacuum passes, pause, resume and stop and dock. The dashboard now identifies the tested vacuum combinations.

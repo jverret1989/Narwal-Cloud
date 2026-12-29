@@ -4,7 +4,7 @@ are retained or exported in diagnostics. Saved map browsing never switches maps.
 """
 import math
 from .live_protocol import fields, unframe
-from .advanced_protocol import first, ROOM_TYPES
+from .advanced_protocol import first, ROOM_TYPES, distinct_room_names
 
 SAVED_MAP_TOPIC = 'map/get_all_reduced_maps'
 
@@ -97,6 +97,7 @@ def decode_saved_maps(payload,overrides=None):
             if not isinstance(rid,int) or not 0<rid<2**31: continue
             name=first(r,3,2,b'').decode('utf-8','replace').strip()[:100]
             rooms[rid]=(overrides or {}).get(str(mid),{}).get(str(rid)) or name or ROOM_TYPES.get(first(r,2),f'Room {rid}')
+        rooms = distinct_room_names(rooms)
         # Reduced map field 1: room ID + ordered grid contour. Preview only.
         paths={}; centers={}; count=0
         try:

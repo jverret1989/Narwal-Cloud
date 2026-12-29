@@ -1,0 +1,33 @@
+blueprint:
+  name: Narwal - Mop a mapped area
+  description: Choose a mop-safe area mapped on the Freo X Ultra or Z Ultra and a unique Assist phrase.
+  domain: automation
+  input:
+    robot:
+      name: Narwal vacuum
+      selector:
+        entity:
+          filter:
+            - domain: vacuum
+    area:
+      name: Mapped area
+      selector:
+        area: {}
+    phrase:
+      name: Exact phrase
+      description: For example, Narwal mop the kitchen
+      selector:
+        text: {}
+triggers:
+  - trigger: conversation
+    command:
+      - !input phrase
+actions:
+  - action: vacuum.send_command
+    target:
+      entity_id: !input robot
+    data:
+      command: mop_area
+      params:
+        area_id: !input area
+mode: single

@@ -7,6 +7,7 @@ class Element {
   getBoundingClientRect(){return {height:0};}
   append(...nodes){for(const node of nodes)if(typeof node==='object')node.parent=this;this.children.push(...nodes);}
   prepend(...nodes){this.children.unshift(...nodes);}
+  get childNodes(){return this.children;}
   get childElementCount(){return this.children.length;}
   replaceChildren(...nodes){this.children=nodes;}
   addEventListener(event,fn){this[event]=fn;}
@@ -88,12 +89,31 @@ a.model_profile.cleaning_preferences.modes=a.model_profile.room_cleaning_modes=a
 a.rooms={1:'Hall',2:'Kitchen'};
 a.local_plans_enabled=true;
 card._tab='plans';card._render();
+a.local_plans=['Vacuum','Mop'].map((mode,i)=>({id:String(i),name:mode,map_id:1,rooms:[1],mode,passes:2,fan:3,humidity:2}));
+card._render();
+assert(find('Vacuum · 2× · Suction Turbo'));
+assert(find('Mop · 2× · Humidity Standard'));
+a.local_plans=[];
+card._render();
 assert(!find('+ New cleaning plan').disabled);
 find('+ New cleaning plan').click();
 assert.equal(card._planDraft.mode,'Vacuum');
 assert.equal(card._planDraft.allow_mop_drying,false);
 assert.equal(card._planDraft.enabled,false);
 card._planDraft=null;card._tab='clean';a.local_plans_enabled=false;
+a.freo_z_custom_rooms_supported=true;
+a.freo_z_ultra_start_block=null;
+a.freo_z_ultra_trial_enabled=true;
+card._render();
+find('Kitchen').click();find('Hall').click();
+find('Individual room settings (experimental)').click();
+find('Mop').click();find('High').click();find('3×').click();find('Intensive').click();
+find('Start custom cleaning').click();
+assert.deepEqual(calls.at(-1)[3],{command:'freo_z_custom_rooms',params:{map_id:1,rooms:[2,1],
+  settings:{2:{mode:'Mop',humidity:3,passes:3,coverage:2},1:{mode:'Vacuum',fan:2,passes:1,coverage:1}},
+  experimental_confirmed:true}});
+find('Clear').click();
+delete a.freo_z_custom_rooms_supported;
 delete a.model_profile.cleaning_preferences.room_plans;
 a.model_profile.cleaning_preferences.name='Freo X Ultra';
 a.freo_x_ultra_rooms_enabled=true;

@@ -65,7 +65,8 @@ def cleaning_profile(product_id, flags=None):
     result = deepcopy(PROFILES.get(str(product_id), UNKNOWN))
     # PR #5 confirms single-room Vacuum and Vacuum and mop on X Ultra.
     if product_id == FREO_X_ULTRA_PRODUCT_ID:
-        result.update(name='Freo X Ultra', status='community-tested reads; experimental room trial',
+        result.update(name='Freo X Ultra', status='community-tested room cleaning',
+                      room_plans=True, modes=list(X_ULTRA_ROOM_MODES),
                       fan=[[1, 'Noise Reduction'], [2, 'Standard'], [3, 'Turbo'], [4, 'Max']],
                       humidity=[[1, 'Slightly dry'], [2, 'Standard'], [3, 'High']],
                       passes=[[1, '1×'], [2, '2×']],
@@ -112,7 +113,7 @@ def validate_cleaning(profile, mode, fan, humidity, passes, room_preferences=Non
 def validate_plan_profile(profile, plan):
     if profile.get('room_plans'):
         if plan.get('allow_mop_drying'):
-            raise ValueError('Freo Z Ultra plans must wait for drying to finish')
+            raise ValueError('Freo room plans must wait for drying to finish')
         profile = {**profile, 'configured_cleaning': True}
     validate_cleaning(profile, plan['mode'], plan['fan'], plan['humidity'], plan['passes'],
                       plan.get('room_preferences'), plan.get('precision'), plan.get('smart_clean'), plan.get('zone'))

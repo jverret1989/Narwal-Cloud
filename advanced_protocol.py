@@ -49,6 +49,22 @@ def parse_room_overrides(value):
             if not rid.isascii() or not rid.isdecimal() or not 0<int(rid)<2**31 or str(int(rid))!=rid or not isinstance(name,str) or not 0<len(name.strip())<=100 or any(ord(c)<32 for c in name): raise ValueError('Invalid room ID or name')
     return data
 
+def distinct_room_names(rooms):
+    """Keep unique labels intact, including explicit overrides."""
+    from collections import Counter
+    counts = Counter(name.casefold() for name in rooms.values())
+    used = set(counts)
+    result = {}
+    for rid, name in rooms.items():
+        if counts[name.casefold()] > 1:
+            name = f'{name} (ID {rid})'
+            while name.casefold() in used:
+                name += '*'
+            used.add(name.casefold())
+        result[rid] = name
+    return result
+
+
 def decode_map(payload, overrides=None):
     f = fields(unframe(payload))
     if first(f,1) != 1 or first(f,3) == 0:
@@ -71,6 +87,7 @@ def decode_map(payload, overrides=None):
         if kind in ROOM_TYPES and instance>1: fallback+=f' {instance}'
         override=(overrides or {}).get(str(map_id),{}).get(str(rid))
         rooms[rid] = (override.strip() if override else name or fallback)
+    rooms = distinct_room_names(rooms)
     blocked=set()
     for w,b in m.get(9,[]):
         if w != 2: raise ValueError('Unknown restriction format')
@@ -102,6 +119,31 @@ def validate_room_preferences(value, rooms, mode):
                 raise ValueError('Invalid individual room preference value')
         result[rid] = dict(pref)
     return result
+
+
+def z_custom_payload(snapshot, rooms, settings):
+    """Issue #4, Freo Z Ultra task type 5. Bind each setting to its room ID."""
+    if not isinstance(settings, dict) or set(settings) != {str(r) for r in rooms}:
+        raise ValueError('Missing or extra room preferences')
+    allowed = set(snapshot['rooms']) - set(snapshot['blocked'])
+    if not rooms or len(set(rooms)) != len(rooms) or not set(rooms) <= allowed:
+        raise ValueError('Invalid custom room selection')
+    body = pb_int(1, snapshot['map_id'])
+    for order, rid in enumerate(rooms, 1):
+        pref = settings[str(rid)]
+        if not isinstance(pref, dict) or pref.get('mode') not in ('Vacuum', 'Mop'):
+            raise ValueError('Choose Vacuum or Mop for each room')
+        vacuum = pref['mode'] == 'Vacuum'
+        level = 'fan' if vacuum else 'humidity'
+        limits = {level: 4 if vacuum else 3, 'passes': 3, 'coverage': 2}
+        if set(pref) != {'mode', *limits} or any(
+            type(pref[k]) is not int or not 1 <= pref[k] <= limit for k, limit in limits.items()
+        ):
+            raise ValueError('Invalid room preference')
+        param = (pb_int(1, 2 if vacuum else 3) + pb_int(2 if vacuum else 4, pref[level])
+                 + pb_int(5 if vacuum else 6, pref['passes']) + pb_int(8, pref['coverage']))
+        body += blob(2, blob(1, pb_int(1, 1) + pb_int(2, rid)) + blob(2, param) + pb_int(3, order))
+    return blob(1, body + pb_int(5, 5))
 
 
 def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2, passes=1, room_preferences=None, precision=None, smart_clean=None):

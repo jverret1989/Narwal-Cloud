@@ -2,7 +2,7 @@
 
 [← Project overview](../README.md)
 
-This guide describes v0.28.23. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
+This guide describes v0.28.24. The card picker shows an embedded, non-interactive sample screenshot before a vacuum is configured. It uses a fictional floor map and requires no network access. The Flow 2 profile supplies cleaning preferences; unknown models cannot start configured cleaning or edit/enable plans. Existing guarded basic controls and read-only capabilities remain available where supported. Experimental AI Smart Cleaning is available for custom vacuum-and-mop room tasks (individual preferences, explicit coverage precision or three cycles). It defaults Off, and sends explicit 0 or 1 at both task and room level. The mapping is not verified on Flow 2; ordinary uniform and zone tasks are unchanged. Supervise the first run. Do not treat this as a confirmed cross-model feature. Features are optional and capability-dependent; the Flow 2 is the development robot, not a guarantee of every function on every firmware. Test physical actions under supervision.
 
 ## Live telemetry and activity
 
@@ -31,9 +31,13 @@ This experimental option is specific to product ID `EHf6cRNRGT`. The [Narwal Rob
 
 After restarting Home Assistant and refreshing the dashboard, enable live MQTT, vacuum controls, map and room cleaning, and **experimental room cleaning on the dashboard**. This switch is independent of the area and Assist option. The existing dashboard command and attribute names retain the Freo Z Ultra prefix for compatibility.
 
-Select one room in **Clean** and review the mode before confirming. The initial X Ultra selection is Vacuum. [@noanflaherty tested Vacuum and Vacuum and mop](https://github.com/jverret1989/Narwal-Cloud/pull/5) in a single room. Other modes, multiple rooms, changed settings and two cycles remain experimental. Supervise the run and stop if the room or mode is wrong. A busy dock can block starts, including during extended dust-bag drying.
+Select one room in **Clean** and review the mode before confirming. The initial X Ultra selection is Vacuum. [@noanflaherty tested Vacuum and Vacuum and mop](https://github.com/jverret1989/Narwal-Cloud/pull/5) in a single room. Issue #3 also confirms a multi-room Vacuum and mop start via `clean_rooms`. Changed settings and two cycles still need testing. Supervise the run and stop if the room or mode is wrong. A busy dock can block starts, including during extended dust-bag drying.
+
+**Freo X Ultra plans** are experimental. Enable local cleaning shortcuts and schedules separately and follow the [plan instructions](#shortcuts-and-schedules). Start with one vacuum-only room. Check room IDs before scheduling.
 
 ### Map rooms for voice requests
+
+For either Ultra model, refresh the map. Duplicate labels now include a room ID. The integration reads the robot’s custom-name field when present. If an app name is missing, use **Room name overrides** in the integration options. For example, `{"1":{"2":"Hall bathroom","7":"Guest bathroom"}}` assigns names to rooms 2 and 7 on map 1. Replace the IDs with your own. These names are local. Check each ID on the map and remap areas after changes.
 
 1. Enable live MQTT, vacuum controls, map and room cleaning, and **experimental Freo X Ultra area and Assist control** in the integration options. Check the vacuum entity for `freo_x_ultra_rooms_enabled: true`.
 2. Open the **Cloud vacuum** entity settings and select [Map vacuum segments to areas](https://www.home-assistant.io/integrations/vacuum/). Associate each eligible room with its Home Assistant area. Map only this vacuum for the test. If this feature is missing, check your Home Assistant version and integration options.
@@ -41,6 +45,10 @@ Select one room in **Clean** and review the mode before confirming. The initial 
 4. Expose the vacuum to Assist with a unique name such as **Rover**. Try **Clean the kitchen with Rover** using the actual area name. See [Home Assistant's vacuum sentences](https://www.home-assistant.io/voice_control/builtin_sentences/). Area requests use one vacuum-only pass. The ordinary Start action still only resumes a paused job.
 
 ### Explicit mopping by voice
+
+For Freo X Ultra and Freo Z Ultra, first enable area control and map the rooms. In **Settings → Automations & scenes → Blueprints**, import [Narwal - Mop a mapped area](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.24/blueprints/narwal_mop_area.yaml) using that GitHub URL. Create an automation for each mop-safe area. Select the vacuum, the mapped area and a unique phrase in your preferred language, such as “Narwal mop the kitchen”. Test that exact phrase with local Assist. Check the automation trace if a conversation agent handles it differently. The blueprint uses `mop_area` for one Standard mop pass across all segments mapped to that area. Generic Clean area requests still vacuum only.
+
+**Alternative using fixed IDs**
 
 Use a [sentence trigger](https://www.home-assistant.io/triggers/conversation/) for a specific mode. This automation example uses numeric IDs directly. Replace the entity ID, map ID and room ID with the values from your vacuum's `map_id` and `rooms` attributes. Review the IDs after editing a map. Test only in a mop-safe room with both tanks normal.
 
@@ -62,7 +70,7 @@ actions:
 mode: single
 ```
 
-The explicit action accepts **Vacuum**, **Mop**, **Vacuum and mop** or **Vacuum then mop**. It requests one pass with code 2 for each applicable setting. The robot must be idle and docked. An empty list never requests whole-home cleaning. After an error or timeout, verify the robot's activity before retrying.
+The explicit action accepts **Vacuum**, **Mop**, **Vacuum and mop** or **Vacuum then mop**. It requests one pass. Under `params`, optionally add `fan` (1 Noise Reduction, 2 Standard, 3 Turbo, 4 Max) for vacuuming and `humidity` (1 Slightly dry, 2 Standard, 3 High) for mopping. Both default to 2. Omit irrelevant settings. For example, use `params: {map_id: 1, rooms: [2], mode: "Vacuum and mop", fan: 3, humidity: 3}` with your own IDs. The robot must be idle and docked. An empty list never requests whole-home cleaning. After an error or timeout, verify the robot's activity before retrying.
 
 <a id="freo-z-ultra-single-room-trial"></a>
 
@@ -78,11 +86,11 @@ Product ID `hEA7OEshlx` is recognized automatically. In **Developer Tools → St
 
 [A follow-up test](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8118143296) confirmed Standard suction (2) and a Home Assistant start for Vacuum then mop with Turbo and Slightly dry. The vacuum entity now uses the app labels for this model. Automations comparing its old text attributes should use the numeric codes or update those labels.
 
-**Dashboard room cleaning** (bundled card v0.23.13). Restart Home Assistant after updating, then refresh the dashboard. In the integration options enable live MQTT status, vacuum controls, map and room cleaning, and dashboard room cleaning. Check that the vacuum entity shows `freo_z_ultra_trial_enabled: true`. Use a card with the current floor map.
+**Dashboard room cleaning** (bundled card v0.23.14). Restart Home Assistant after updating, then refresh the dashboard. In the integration options enable live MQTT status, vacuum controls, map and room cleaning, and dashboard room cleaning. Check that the vacuum entity shows `freo_z_ultra_trial_enabled: true`. Use a card with the current floor map.
 
 Wait for the robot to be idle and docked after any drying or disinfection. Check both tanks before mopping. In **Clean**, tap eligible rooms on the map or in the room list in the order you want to request. Tap again to deselect or use **Clear**. Select the mode first. Switching modes restores the defaults below. Choose suction for vacuuming, humidity for mopping and **1×** or **2×**. One set of preferences applies to all selected rooms. Review the room order and settings in the confirmation before starting. Supervise the run and stop if the room or mode is wrong.
 
-[Community testing](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8125406794) confirmed the four defaults below for one room and one pass. [Additional hardware tests](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8147397966) confirmed two rooms in order on Standard suction, Max in one room, and two passes in one room on Standard, all in Vacuum mode. The Standard mop humidity reading still needs confirmation.
+[Community testing](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8125406794) confirmed the four defaults below for one room and one pass. [Additional hardware tests](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8147397966) confirmed two rooms in order on Standard suction, Max in one room, and two passes in one room on Standard, all in Vacuum mode. [Issue #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8163373884) also confirms Standard mop humidity (2) and manual and scheduled two-room Turbo vacuuming with two passes.
 
 | Mode | Suction | Humidity | Hardware evidence for HA starts |
 | --- | --- | --- | --- |
@@ -99,9 +107,11 @@ Enable **local cleaning shortcuts and schedules** in the integration options. In
 
 Enable **Freo Z Ultra area and Assist control** separately. The vacuum should show `freo_z_ultra_areas_enabled: true`. Follow the [area mapping steps](#map-rooms-for-voice-requests) starting at step 2. Test **Vacuum: Clean area** on one mapped room before trying Assist. Each area request vacuums once at Standard suction. The [explicit mopping example](#explicit-mopping-by-voice) also works with this option. Supervise first runs and check the room and mode.
 
-### Investigating three cycles and per-room preferences
+### Individual room settings
 
-The existing Flow 2 encoder uses a different task format for these options. Freo Z Ultra writes remain disabled for both. To help verify them, refresh the current map, then start a normal Custom job in the Narwal app with Freo Mind off. During active cleaning check **Developer Tools → States** for the Cloud vacuum's `active_job.reported_settings`. It appears only when the robot supplies usable room parameters on a matching map. It contains the task type and numeric settings in execution order for up to 16 rooms. These are requested settings, not evidence that passes finished. Share only this subsection and the app selections. Omit the rest of the attributes, room names, maps and identifiers.
+In **Clean**, select up to 16 rooms in order and choose **Individual room settings (experimental)**. Set Vacuum or Mop for each room, choose suction or humidity, 1–3 cycles and Standard or Intensive coverage. Review the confirmation carefully. Test one room first and supervise the entire run. The task format comes from an app-started job in issue #4. Coverage and execution still need verification. These settings are manual only. Schedules continue to use shared settings and up to two cycles.
+
+During cleaning, check `active_job.reported_settings` on the vacuum entity when available. Compare the requested order, cycles and coverage with what the robot actually does. Share only that subsection and your observations. Omit identifiers, names and maps.
 
 ### Existing YAML action for Vacuum then mop
 
