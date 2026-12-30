@@ -62,7 +62,8 @@ PROFILES[FREO_Z_ULTRA_PRODUCT_ID] = {
         'passes': [[1, '1×'], [2, '2×'], [3, '3×']],
         'coverage': [[1, 'Standard'], [2, 'Intensive']],
     },
-    'experimental': ['area_cleaning', 'scheduled_cleaning', 'custom_rooms'],
+    'community_tested': ['room_cleaning', 'area_cleaning', 'custom_rooms', 'scheduled_cleaning'],
+    'experimental': ['mop_area'],
 }
 
 

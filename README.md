@@ -26,7 +26,7 @@ Unlike a dashboard that only starts and stops a vacuum, Narwal – Cloud aims to
 *Dashboard previews in this guide are rendered from the actual v0.26.1 card with fictional robot telemetry and a sample floor plan. Home Assistant icons and theme are approximated in the preview environment; your device and dashboard may look different.*
 
 > [!IMPORTANT]
-> This is an early-stage community project, not an official Narwal integration. The Narwal Flow 2 is the development device; advanced commands and newer releases have varying levels of physical-device validation. Other models need testers. Physical controls are opt-in and experimental. Test each new command while supervising the robot before using it unattended.
+> This is an early-stage community project, not an official Narwal integration. The Narwal Flow 2 is the development device; advanced commands and newer releases have varying levels of physical-device validation. Other models need testers. Physical controls are opt-in. Check the model notes for community-tested features and experimental commands. Test each new command while supervising the robot before using it unattended.
 
 ## Features at a glance
 
@@ -46,7 +46,7 @@ Unlike a dashboard that only starts and stops a vacuum, Narwal – Cloud aims to
 | **Automations** | Native entities, plan buttons, guarded commands, timestamps and events for custom HA workflows. |
 | **Reliability** | Bounded reconnect and read-only retry logic, freshness indicators and downloadable redacted diagnostics. |
 
-Features depend on the model, firmware, account region, reported capabilities and enabled integration options. Since v0.28.0, detailed cleaning preferences are supplied by a per-product profile. Flow 2 is the only configured-cleaning profile; its experimental mappings remain provisional. Unknown products can report telemetry, maps and existing guarded basic controls where available, but configured room/zone starts, schedules and live preference writes are blocked until verified. See [compatibility](#compatibility) and the [detailed feature guide](docs/features.md).
+Features depend on the model, firmware, account region, reported capabilities and enabled integration options. Since v0.28.0, detailed cleaning preferences are supplied by a per-product profile. Flow 2 supports configured whole-home cleaning. Freo Z Ultra and Freo X Ultra have separate room controls. Unknown products can report telemetry, maps and existing guarded basic controls where available, but configured room/zone starts, schedules and live preference writes are blocked until verified. See [compatibility](#compatibility) and the [detailed feature guide](docs/features.md).
 
 ## Compatibility
 
@@ -56,7 +56,7 @@ In the card, open Settings → About Narwal – Cloud to see the product ID, act
 | --- | --- |
 | Narwal Flow 2 | Development model; partial real-device validation, ongoing testing |
 | Narwal Flow | Not verified; testers welcome |
-| Freo Z Ultra (`hEA7OEshlx`) | [Community testing](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8147397966) covers four room modes, ordered vacuuming, Max suction and vacuuming via Assist. [v0.28.25 testing](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8198505324) also covers 3× vacuuming with Intensive coverage and saved plans with different settings per room, run manually and on schedule. Individual settings and [voice mopping](docs/features.md#explicit-mopping-by-voice) remain experimental. Ordinary Start remains resume-only. |
+| Freo Z Ultra (`hEA7OEshlx`) | **Community-tested** [room cleaning](docs/features.md#freo-z-ultra-room-cleaning), Assist vacuuming and [individual settings](docs/features.md#individual-room-settings). Tests include 3× vacuuming, Standard and Intensive coverage, mixed Vacuum and Mop rooms, and manual and scheduled plans. [Voice mopping](docs/features.md#explicit-mopping-by-voice) remains experimental. Ordinary Start remains resume-only. |
 | Freo X Ultra (`EHf6cRNRGT`) | [Community report #3](https://github.com/jverret1989/Narwal-Cloud/issues/3) confirms US login, consumables, telemetry, errors, maps, history and settings reads. [@noanflaherty tested single-room Vacuum and Vacuum and mop](https://github.com/jverret1989/Narwal-Cloud/pull/5). |
 | Freo Z, Z10 series, Freo X and X Plus | Not verified. Testers welcome. |
 | Other Narwal models | Unknown; testers welcome |

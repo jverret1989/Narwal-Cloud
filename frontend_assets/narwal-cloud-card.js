@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.23.15 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.16 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -127,7 +127,7 @@ class NarwalCloudCard extends HTMLElement {
       if(this._customZ){
         const {settings,summary}=this._zEditor(clean,rooms,names,this._customZ);
         const params={map_id:mapId,rooms,settings,experimental_confirmed:true};
-        const confirmation=['Experimental individual room settings',...summary,'Stay nearby and stop if the room or mode is wrong. Start now?'].join('\n');
+        const confirmation=['Individual room controls · Community tested',...summary,'Stay nearby and stop if the room or mode is wrong. Start now?'].join('\n');
         actions.append(this._button('Start custom cleaning','start',()=>this._call('vacuum','send_command',id,{command:'freo_z_custom_rooms',params},confirmation),!!block||!rooms.length||rooms.length>16));
         return;
       }
@@ -170,7 +170,7 @@ class NarwalCloudCard extends HTMLElement {
     const preset=verifiedMode&&rooms.length===1&&passes===1&&fan===defaultFan&&humidity===defaultHumidity;
     const zUltra=this._profile(a).name==='Freo Z Ultra';
     const verifiedVacuum=zUltra&&mode==='Vacuum'&&(
-      (rooms.length===2&&fan===2&&passes===1)||
+      (rooms.length===2&&((fan===2&&passes===1)||(fan===3&&passes===2)))||
       (rooms.length===1&&((fan===4&&passes===1)||(fan===2&&passes===2))));
     const status=preset||verifiedVacuum?'Community tested':zUltra?'Custom settings':'Experimental';
     const settings=[status,mode,passes+'×',...summary].join(' · ');
@@ -182,7 +182,7 @@ class NarwalCloudCard extends HTMLElement {
   _zChoice(parent,individual,change){
     parent.append(this._segments('Room settings',[[false,'Shared'],[true,'Individual · 3× & coverage']],individual,change));
     parent.append(this._el('small','plan-note',individual?
-      'Experimental · Choose Vacuum or Mop for each room. Test manually before scheduling.':
+      'Community tested · Choose Vacuum or Mop for each room. Test manually before scheduling.':
       'Choose Individual for up to 3 cycles and Standard or Intensive coverage.'));
   }
   _zDefaults(rooms,mode,prefs={}){
@@ -543,7 +543,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.15'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.16'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));
@@ -616,7 +616,7 @@ class NarwalCloudCard extends HTMLElement {
     for(const p of plans){
       const editing=!!this._planDraft&&this._planDraftId===p.id;
       const section=this._el('div','settings plan-entry'+(p.time?(p.enabled?' is-scheduled':' is-paused'):' is-shortcut')+(editing?' is-editing':''));section.dataset.planId=String(p.id);if(editing)editorHost=section;const heading=this._el('div','plan-heading');
-      const copy=this._el('div','plan-copy');copy.append(this._el('strong','',p.name),this._el('small','',planName(p)),this._el('small','',p.custom_settings?'Individual · Experimental':p.room_preferences?`${p.mode} · Individual room preferences`:`${p.mode} · ${p.passes}×${p.mode==='Mop'?'':' · Suction '+narwalLabel(this._suctionOptions(p.fan),p.fan)}${p.mode==='Vacuum'?'':' · Humidity '+narwalLabel(this._options('humidity'),p.humidity)}${p.precision!=null?` · ${narwalLabel(this._options('precision'),p.precision)} precision`:""}`));
+      const copy=this._el('div','plan-copy');copy.append(this._el('strong','',p.name),this._el('small','',planName(p)),this._el('small','',p.custom_settings?'Individual · Community tested':p.room_preferences?`${p.mode} · Individual room preferences`:`${p.mode} · ${p.passes}×${p.mode==='Mop'?'':' · Suction '+narwalLabel(this._suctionOptions(p.fan),p.fan)}${p.mode==='Vacuum'?'':' · Humidity '+narwalLabel(this._options('humidity'),p.humidity)}${p.precision!=null?` · ${narwalLabel(this._options('precision'),p.precision)} precision`:""}`));
       heading.append(copy);const status=this._el('span','plan-status'+(p.time&&p.enabled?' active':''),p.time?(p.enabled?'Scheduled':'Paused'):'Shortcut');heading.append(status);section.append(heading);const details=this._el('div','plan-detail-content');
       if(p.time){const timing=this._el('div','plan-time');const clock=this._el('ha-icon');clock.setAttribute('icon','mdi:calendar-clock');clock.setAttribute('aria-hidden','true');timing.append(clock,this._el('span','',`${p.time} · ${p.days.map(d=>dayNames[d]).join(', ')}`));section.append(timing);details.append(this._el('small','plan-note',`${p.allow_mop_drying?'May interrupt mop drying':'Wait for drying to finish'} · Busy retry: ${p.busy_retry_minutes||0} min · Missed recovery: ${p.missed_recovery_minutes||0} min`));}
       else details.append(this._el('small','plan-note','Manual shortcut'));
@@ -631,13 +631,13 @@ class NarwalCloudCard extends HTMLElement {
       }
       if(this._customSmart(p))details.append(this._el('small','plan-note',`AI Smart Cleaning: ${p.smart_clean===true?'On':'Off'} · experimental command`));
       if(p.time)details.append(this._el('small','plan-note','Recovery only retries jobs known not to have been sent.'));
-      const actions=this._el('div','plan-actions saved-plan-actions'+(p.time?' four-actions':' three-actions'));actions.append(this._iconButton('mdi:play','Run',()=>send('run_plan',{id:p.id},`Start ${p.name} now?${p.zone?' Experimental zone: supervise the first job.':(p.custom_settings||p.room_preferences||p.precision!=null||p.passes===3)?' Experimental room preferences; supervise the first job.':''}${a.station_activity==='Drying mop'||a.robot_activity==='Drying mop'?" This may interrupt mop drying.":""}`),!canEdit||!idle||!valid||editing),this._iconButton('mdi:pencil-outline','Edit',()=>{if(editing){this._planFocus={id:p.id,editor:true};this._render();return;}if(this._planDraft&&!window.confirm('Discard the current unsaved plan edits?'))return;const {id:pid,last_result,last_execution,last_slot,pending_slot,schedule_since,...data}=p;this._planDraft={precision:null,allow_mop_drying:false,busy_retry_minutes:0,missed_recovery_minutes:0,...JSON.parse(JSON.stringify(data))};this._planDraftId=pid;this._editingZonePlan=false;this._planFocus={id:pid,editor:true};this._render();},!canEdit));
-      if(p.time)actions.append(this._iconButton(p.enabled?'mdi:pause':'mdi:calendar-check',p.enabled?'Pause':'Enable',()=>send('enable_plan',{id:p.id,enabled:!p.enabled},p.enabled?'':`Enable ${p.name} to clean automatically on the selected days and time?${(p.custom_settings||p.room_preferences||p.precision!=null||p.passes===3)?' Experimental room preferences; test manually before enabling.':''}`),!canManage||editing||(!p.enabled&&(!canEdit||!valid||(p.zone&&!p.zone_schedule_confirmed)))));
+      const actions=this._el('div','plan-actions saved-plan-actions'+(p.time?' four-actions':' three-actions'));actions.append(this._iconButton('mdi:play','Run',()=>send('run_plan',{id:p.id},`Start ${p.name} now?${p.zone?' Experimental zone: supervise the first job.':p.custom_settings?' Check the room order and supervise the first run.':(p.room_preferences||p.precision!=null||p.passes===3)?' Experimental room preferences; supervise the first job.':''}${a.station_activity==='Drying mop'||a.robot_activity==='Drying mop'?" This may interrupt mop drying.":""}`),!canEdit||!idle||!valid||editing),this._iconButton('mdi:pencil-outline','Edit',()=>{if(editing){this._planFocus={id:p.id,editor:true};this._render();return;}if(this._planDraft&&!window.confirm('Discard the current unsaved plan edits?'))return;const {id:pid,last_result,last_execution,last_slot,pending_slot,schedule_since,...data}=p;this._planDraft={precision:null,allow_mop_drying:false,busy_retry_minutes:0,missed_recovery_minutes:0,...JSON.parse(JSON.stringify(data))};this._planDraftId=pid;this._editingZonePlan=false;this._planFocus={id:pid,editor:true};this._render();},!canEdit));
+      if(p.time)actions.append(this._iconButton(p.enabled?'mdi:pause':'mdi:calendar-check',p.enabled?'Pause':'Enable',()=>send('enable_plan',{id:p.id,enabled:!p.enabled},p.enabled?'':`Enable ${p.name} to clean automatically on the selected days and time?${p.custom_settings?' Test this plan manually before enabling.':(p.room_preferences||p.precision!=null||p.passes===3)?' Experimental room preferences; test manually before enabling.':''}`),!canManage||editing||(!p.enabled&&(!canEdit||!valid||(p.zone&&!p.zone_schedule_confirmed)))));
       actions.append(this._iconButton('mdi:delete-outline','Delete',()=>send('delete_plan',{id:p.id},`Delete ${p.name}?`),!canManage||editing));for(const b of actions.children){const label=b.textContent;b.setAttribute('aria-label',label);b.title=label;b.classList.add('plan-action-'+label.toLowerCase());if(label==='Edit'){b.setAttribute('aria-expanded',String(editing));if(editing)b.setAttribute('aria-label','Edit '+p.name+' (expanded)');}}section.append(actions,this._accordion('plan-details-'+p.id,'Details','',details));panel.append(section);
     }
     if(!plans.length)panel.append(this._el('div','message','No saved shortcuts or schedules yet.'));
     if(!supportedPlans)return panel;
-    if(roomPlans)panel.append(this._el('small','plan-note','Run a shortcut manually before scheduling. Room plans wait for dock cycles to finish or skip the run according to your retry settings.'));
+    if(roomPlans)panel.append(this._el('small','plan-note',(a.freo_z_custom_plans_supported?'Community tested · ':'')+'Run a shortcut manually before scheduling. Room plans wait for dock cycles to finish or skip the run according to your retry settings.'));
     if(!this._planDraft){panel.append(this._button('+ New cleaning plan','start',()=>{this._planDraft={name:'',map_id:mid,rooms:[],mode:roomPlans?'Vacuum':modes.includes(this._mode)?this._mode:modes[0]||'Vacuum',fan:this._fan,humidity:this._humidity,passes:this._passes,precision:this._precision,smart_clean:false,days:[],time:null,enabled:false,allow_mop_drying:!roomPlans,busy_retry_minutes:0,missed_recovery_minutes:0};this._planDraftId=null;this._editingZonePlan=false;this._render();},!canEdit||!validMap||plans.length>=20));return panel;}
     if(this._planDraftId!=null&&!editorHost){panel.append(this._el('div','message','The plan being edited is no longer in the saved list.'),this._button('Discard draft','action',()=>{this._planDraft=null;this._planDraftId=null;this._editingZonePlan=false;this._render();}));return panel;}
     const d=this._planDraft, form=this._el('div','settings plan-form'+(editorHost?' inline-plan-form':''));const formTitle=this._el('strong','plan-form-title',editorHost?'Edit cleaning plan':'New cleaning plan');formTitle.tabIndex=-1;form.append(formTitle);
@@ -683,7 +683,7 @@ class NarwalCloudCard extends HTMLElement {
       const params={plan:JSON.parse(JSON.stringify({...d,precision:d.room_preferences||d.zone||d.mode!=='Vacuum and mop'?null:d.precision??null,smart_clean:this._customSmart(d)?d.smart_clean===true:undefined}))};
       if(individual)Object.assign(params.plan,{custom_settings:individual.settings,mode:'Custom',fan:2,humidity:2,passes:1,precision:null,allow_mop_drying:false});
       if(this._planDraftId)params.id=this._planDraftId;
-      const ok=await send('save_plan',params,d.enabled?`Save and enable this automatic weekly schedule?${(individual||d.room_preferences||d.precision!=null||d.passes===3)?' Experimental room preferences; test manually before enabling.':''}`:'');if(ok){this._planFocus=this._planDraftId!=null?{id:this._planDraftId,editor:false}:null;this._planDraft=null;this._planDraftId=null;this._editingZonePlan=false;this._render();}
+      const ok=await send('save_plan',params,d.enabled?`Save and enable this automatic weekly schedule?${individual?' Test this plan manually before enabling.':(d.room_preferences||d.precision!=null||d.passes===3)?' Experimental room preferences; test manually before enabling.':''}`:'');if(ok){this._planFocus=this._planDraftId!=null?{id:this._planDraftId,editor:false}:null;this._planDraft=null;this._planDraftId=null;this._editingZonePlan=false;this._render();}
     },!canEdit),this._button('Cancel','action',()=>{this._planFocus=this._planDraftId!=null?{id:this._planDraftId,editor:false}:null;this._planDraft=null;this._planDraftId=null;this._editingZonePlan=false;this._render();}));form.append(actions);(editorHost||panel).append(form);return panel;
   }
   _header(a,available){
@@ -855,7 +855,7 @@ class NarwalCloudCard extends HTMLElement {
       }
       clean.append(chips);
     }
-    if(a.freo_x_ultra_rooms_enabled===true||a.freo_z_ultra_areas_enabled===true)clean.append(this._el('small','plan-note','Map vacuum segments to areas in the vacuum entity settings. Home Assistant area requests vacuum once. Use clean_rooms for explicit mopping.'));
+    if(a.freo_x_ultra_rooms_enabled===true||a.freo_z_ultra_areas_enabled===true)clean.append(this._el('small','plan-note',a.freo_z_ultra_areas_enabled?'Assist vacuuming · Community tested. Map vacuum segments to areas in the vacuum entity settings. Voice mopping requires a separate experimental automation.':'Map vacuum segments to areas in the vacuum entity settings. Home Assistant area requests vacuum once. Use clean_rooms for explicit mopping.'));
     else if(!selectable&&this._profile(a).room_plans)clean.append(this._el('small','plan-note','Enable dashboard room cleaning in the integration options to select rooms here.'));
     else if(!selectable)clean.append(this._el('small','plan-note','Start new jobs in the Narwal app. Home Assistant can resume a paused job. Room and zone starts, cleaning preferences and plans still need verification for this model.'));
     if(!running&&this._zoneMode&&this._zone){const tools=this._el('div','chips');this._zoneRects().forEach((r,i)=>tools.append(this._button(`Remove zone ${i+1}`,'chip',()=>{this._setZoneRects(this._zoneRects().filter((_,j)=>i!==j));if(!this._zone)this._preferencesOpen=false;this._render();})));if(this._zoneRects().length===2)tools.append(this._button('Swap order','chip',()=>{this._setZoneRects([...this._zoneRects()].reverse());this._render();}));clean.append(tools);}

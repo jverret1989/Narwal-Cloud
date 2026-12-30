@@ -343,6 +343,16 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             await self.vacuum.async_send_command("clean_rooms", args)
         self.assertFalse(self.writes())
 
+    async def test_z_community_testing_scope(self):
+        self.robot()
+        profile = self.live.profile.cleaning()
+        self.assertCountEqual(profile["community_tested"],
+                              ["room_cleaning", "area_cleaning", "custom_rooms", "scheduled_cleaning"])
+        self.assertEqual(profile["experimental"], ["mop_area"])
+        self.assertFalse(profile["configured_cleaning"])
+        self.robot(FREO_X_ULTRA_PRODUCT_ID)
+        self.assertNotIn("custom_rooms", self.live.profile.cleaning().get("community_tested", []))
+
     async def test_read_only_labels(self):
         self.robot(enabled=False)
         self.assertEqual(self.live.profile.cleaning()["name"], "Freo Z Ultra")

@@ -115,6 +115,10 @@ assert.deepEqual(saved.custom_settings,{2:{mode:'Vacuum',fan:3,passes:3,coverage
 card._planDraft=null;
 a.local_plans=[{...saved,id:'test'}];card._render();
 assert(find('Kitchen · Vacuum · Turbo · 3× · Intensive'));
+assert(find('Individual · Community tested'));
+find('Run').parent.click();
+assert(!calls.at(-1)[4].includes('Experimental'));
+assert(calls.at(-1)[4].includes('supervise'));
 a.local_plans=[];
 card._planDraft=null;card._tab='clean';a.local_plans_enabled=false;
 a.freo_z_custom_rooms_supported=true;
@@ -125,6 +129,8 @@ find('Kitchen').click();find('Hall').click();
 find('Individual · 3× & coverage').click();
 find('Mop').click();find('High').click();find('3×').click();find('Intensive').click();
 find('Start custom cleaning').click();
+assert(calls.at(-1)[4].includes('Community tested'));
+assert(!calls.at(-1)[4].includes('Experimental'));
 assert.deepEqual(calls.at(-1)[3],{command:'freo_z_custom_rooms',params:{map_id:1,rooms:[2,1],
   settings:{2:{mode:'Mop',humidity:3,passes:3,coverage:2},1:{mode:'Vacuum',fan:2,passes:1,coverage:1}},
   experimental_confirmed:true}});

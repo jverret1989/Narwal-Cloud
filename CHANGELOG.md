@@ -1,3 +1,10 @@
+## v0.28.26 - Community-tested Freo Z Ultra room cleaning (card v0.23.16)
+
+- Thanks to [@panste13](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8198505324) for verifying three-pass vacuuming, Standard and Intensive coverage, mixed Vacuum and Mop rooms, and individual plans run manually and on schedule.
+- The Freo Z Ultra card and model profile now mark individual room controls, schedules and Assist vacuuming as community-tested. [Testing notes](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.26/docs/features.md#freo-z-ultra-room-cleaning) cover the tested combinations and dock results.
+- Voice mopping remains experimental. Robot commands, confirmation prompts for physical actions, saved settings and schedules retain their existing behavior.
+- Restart Home Assistant and refresh the dashboard after updating through HACS.
+
 ## v0.28.25 - Freo Z Ultra individual room plans (card v0.23.15)
 
 - Thanks to [@panste13 in issue #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8177789109) for the screenshots and map clarification.
