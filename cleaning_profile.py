@@ -7,6 +7,8 @@ verified mappings before configured cleaning starts are enabled.
 from copy import deepcopy
 
 FLOW2_PRODUCT_ID = 'iSuVlI1If2'
+FREO_X_PLUS_PRODUCT_ID = '3rIGshGNAj'
+STREAM_PRODUCT_IDS = frozenset({FLOW2_PRODUCT_ID, FREO_X_PLUS_PRODUCT_ID})
 FREO_X_ULTRA_PRODUCT_ID = 'EHf6cRNRGT'
 X_ULTRA_ROOM_MODES = ('Vacuum', 'Mop', 'Vacuum and mop', 'Vacuum then mop')
 FREO_Z_ULTRA_PRODUCT_ID = 'hEA7OEshlx'
@@ -70,6 +72,9 @@ PROFILES[FREO_Z_ULTRA_PRODUCT_ID] = {
 
 def cleaning_profile(product_id, flags=None):
     result = deepcopy(PROFILES.get(str(product_id), UNKNOWN))
+    if product_id == FREO_X_PLUS_PRODUCT_ID:
+        result.update(name='Freo X Plus', status='experimental single-room vacuum',
+                      modes=['Vacuum'], passes=[[1, '1×']], experimental=['freo_x_plus_vacuum_trial'])
     # PR #5 confirms single-room Vacuum and Vacuum and mop on X Ultra.
     if product_id == FREO_X_ULTRA_PRODUCT_ID:
         result.update(name='Freo X Ultra', status='community-tested room cleaning',

@@ -233,6 +233,21 @@ class FlowLiveChecks(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(health["map_image_available"])
         live.client.publish.assert_not_called()
 
+    def test_x_plus_stalled_stream_without_charging_field(self):
+        self.live.profile.product_id = "3rIGshGNAj"
+        self.base["robot_task_status_fields"] = {"1": [2]}
+        self.base.pop("charging_status_code", None)
+        self.live._store_base(self.base)
+        self.stream_setup()
+        self.work(number(1, .25) + pb_int(3, 60))
+        self.tick(454)
+        self.live.client.publish.assert_called_once()
+        self.assertEqual(self.live.client.publish.call_args.args[0], self.live.prefix + PUBLISH_TOPIC)
+        self.assertIsNone(self.live.values()["charging_status"])
+        self.work(number(1, .55))
+        self.assertEqual(self.live.values()["cleaning_progress"], 55)
+        self.assertEqual(self.live._stream_result, "Metrics received")
+
     def test_recovery_guards(self):
         self.stream_setup()
         self.live._recover_cleaning_stream(130)  # stale base

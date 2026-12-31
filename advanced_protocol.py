@@ -28,8 +28,9 @@ def reset_item(item):
         # Issue #4. No confirmed replacement ID for the insert bin or Silver Ion Mop.
         if name in ('dust bin filter', 'dustbin filter'):
             return None
-        if name == 'zero-tangling floating brush':
-            return 5
+        # Issue #4: the app and dashboard both stayed at 296 hours after reset.
+        if name == 'zero-tangling floating brush' or RESET_ITEMS.get(name) == 5:
+            return None
         if name == 'base station disinfection dust bag':
             return 20
     return RESET_ITEMS.get(name)

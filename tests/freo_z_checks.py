@@ -13,12 +13,12 @@ stub("homeassistant.components.vacuum", StateVacuumEntity=object, Segment=NS,
          RETURN_HOME=16, LOCATE=32, FAN_SPEED=64, SEND_COMMAND=128, CLEAN_AREA=256))
 from integration.advanced_protocol import START_TOPIC, start_payload
 from integration.cleaning_profile import (
-    FLOW2_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID,
+    FLOW2_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID, FREO_X_PLUS_PRODUCT_ID,
     cleaning_profile, validate_cleaning,
 )
 from integration.const import OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_Z_ULTRA_TRIAL, OPTION_X_ULTRA_ROOMS
 from integration.vacuum import NarwalCloudVacuum
-from integration.const import OPTION_Z_ULTRA_AREAS
+from integration.const import OPTION_Z_ULTRA_AREAS, OPTION_X_PLUS_TRIAL
 
 
 class FreoZChecks(unittest.IsolatedAsyncioTestCase):
@@ -39,7 +39,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         flow.async_show_form = lambda **kw: kw["errors"] or kw["data_schema"]
         flow.add_suggested_values_to_schema = lambda schema, values: schema
         flow.async_create_entry = lambda **kw: kw["data"]
-        for product in (FLOW2_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, "unknown"):
+        for product in (FLOW2_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, FREO_X_PLUS_PRODUCT_ID, "unknown"):
             flow.config_entry = NS(data={"product_id": product}, options={})
             fields = await flow.async_step_init()
             supported = product in (FREO_Z_ULTRA_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID)
@@ -50,6 +50,13 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             params.update({OPTION_ROOM_OVERRIDES: "{}", OPTION_REFRESH_MINUTES: 60})
             saved = await flow.async_step_init(params)
             self.assertEqual(saved.get(OPTION_Z_ULTRA_TRIAL, False), supported)
+            self.assertEqual(OPTION_X_PLUS_TRIAL in fields, product == FREO_X_PLUS_PRODUCT_ID)
+            if product == FREO_X_PLUS_PRODUCT_ID:
+                self.assertTrue(saved[OPTION_X_PLUS_TRIAL])
+                for key in (OPTION_MAP, OPTION_VACUUM_CONTROLS, OPTION_LIVE_STATUS):
+                    self.assertEqual(await flow.async_step_init({**params, key: False}),
+                                     {OPTION_X_PLUS_TRIAL: "trial_dependencies"})
+                continue
             if supported:
                 area = OPTION_X_ULTRA_ROOMS if product == FREO_X_ULTRA_PRODUCT_ID else OPTION_Z_ULTRA_AREAS
                 self.assertTrue(saved[area])
@@ -127,6 +134,43 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
                 await self.vacuum.async_send_command("clear_paused_job")
         self.assertEqual(self.live._exchange.await_count, 3)
         self.assertEqual(self.live.control_last_result["outcome"], "acknowledged_not_verified")
+
+    async def test_x_plus_one_dry_pass(self):
+        self.robot(FREO_X_PLUS_PRODUCT_ID, **{OPTION_X_PLUS_TRIAL: True})
+        self.assertFalse(self.live.z_ultra_trial_enabled or self.live.area_rooms_enabled)
+        self.assertFalse(self.vacuum._attr_supported_features & 256)
+        self.assertEqual(self.live.profile.cleaning()["name"], "Freo X Plus")
+        self.assertEqual(self.live.profile.info({})["room_cleaning_modes"], ["Vacuum"])
+        self.assertFalse(self.live.profile.cleaning()["configured_cleaning"])
+        self.base.pop("clean_water_tank_code")
+        await self.vacuum.async_send_command(OPTION_X_PLUS_TRIAL, {
+            "room_id": 8, "map_id": 7, "experimental_confirmed": True})
+        self.assertEqual(self.writes(), [bytes.fromhex("0a16 0807 1210 0a04 0801 1008 1206 0802 1002 2801 1801 2801")])
+
+    async def test_x_plus_rejects_out_of_scope_commands(self):
+        good = {"map_id": 7, "room_id": 8, "experimental_confirmed": True}
+        for product, enabled in ((FREO_X_PLUS_PRODUCT_ID, False), (FREO_X_ULTRA_PRODUCT_ID, True),
+                                 (FREO_Z_ULTRA_PRODUCT_ID, True), ("3rigshgnaj", True)):
+            self.robot(product, **{OPTION_X_PLUS_TRIAL: enabled})
+            with self.assertRaises(HAError):
+                await self.vacuum.async_send_command(OPTION_X_PLUS_TRIAL, good)
+            self.assertFalse(self.writes())
+        self.robot(FREO_X_PLUS_PRODUCT_ID, **{OPTION_X_PLUS_TRIAL: True})
+        self.map["blocked"] = [9]
+        for change in ({"experimental_confirmed": 1}, {"room_id": True}, {"rooms": [8, 9]},
+                       {"room_id": 9}, {"room_id": 99}, {"map_id": 4}, {"mode": "Mop"}, {"fan": 3}):
+            with self.assertRaises(HAError):
+                await self.vacuum.async_send_command(OPTION_X_PLUS_TRIAL, {**good, **change})
+        for args in ({"rooms": [8, 9]}, {"mode": "Mop"}, {"passes": 2}, {"z_ultra_plan": True}):
+            with self.assertRaises(HAError):
+                await self.live.async_start_clean(**{**dict(rooms=[8], mode="Vacuum", expected_map_id=7,
+                                                              x_plus_trial=True), **args})
+        with self.assertRaises(HAError):
+            await self.trial()
+        self.base["robot_task_status_fields"] = {"1": [2]}
+        with self.assertRaises(HAError):
+            await self.vacuum.async_send_command(OPTION_X_PLUS_TRIAL, good)
+        self.assertFalse(self.writes())
 
     async def test_x_ultra_assist(self):
         self.robot(FREO_X_ULTRA_PRODUCT_ID, **{OPTION_X_ULTRA_ROOMS: True})

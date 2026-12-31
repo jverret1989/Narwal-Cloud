@@ -2,8 +2,9 @@ blueprint:
   name: Narwal - Mop a mapped area
   description: >-
     Create and enable one automation per mapped, mop-safe area. Choose a unique
-    sentence without the vacuum name. Turn on Test phrase only before trying
-    it in Assist chat. With testing off, a match starts mopping immediately.
+    phrase without device, floor or room names. First type the phrase in the
+    Home Assistant conversation agent with Test phrase only enabled.
+    With testing off, a match starts mopping immediately.
   domain: automation
   input:
     robot:
@@ -18,23 +19,26 @@ blueprint:
         area: {}
     phrase:
       name: Exact phrase
-      description: For example, Kitchen floor refresh. Type exactly this phrase in Assist.
+      description: >-
+        For example, "blue orchid routine". Use different words for each
+        automation. Avoid room names and built-in commands. Type the exact
+        phrase in Assist and check this automation's trace before enabling mopping.
       selector:
         text: {}
     test_only:
       name: Test phrase only
       description: Confirm that Assist matched the sentence without sending any vacuum command.
-      default: false
+      default: true
       selector:
         boolean: {}
 variables:
   test_only: !input test_only
 triggers:
   - trigger: conversation
-    command:
-      - !input phrase
+    command: !input phrase
 actions:
-  - if:
+  - alias: Check the phrase before allowing a mop request
+    if:
       - condition: template
         value_template: "{{ test_only }}"
     then:

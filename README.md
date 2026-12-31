@@ -56,9 +56,10 @@ In the card, open Settings → About Narwal – Cloud to see the product ID, act
 | --- | --- |
 | Narwal Flow 2 | Development model; partial real-device validation, ongoing testing |
 | Narwal Flow | Not verified; testers welcome |
-| Freo Z Ultra (`hEA7OEshlx`) | **Community-tested** [room cleaning](docs/features.md#freo-z-ultra-room-cleaning), Assist vacuuming and [individual settings](docs/features.md#individual-room-settings). Tests include 3× vacuuming, Standard and Intensive coverage, mixed Vacuum and Mop rooms, and manual and scheduled plans. [Manual Freo Mind](docs/features.md#freo-mind-manual-trial), [voice mopping](docs/features.md#explicit-mopping-by-voice) and [maintenance resets](docs/features.md#freo-z-ultra-maintenance) are experimental. Ordinary Start remains resume-only. |
+| Freo Z Ultra (`hEA7OEshlx`) | **Community-tested** [room cleaning](docs/features.md#freo-z-ultra-room-cleaning), Assist vacuuming and [individual settings](docs/features.md#individual-room-settings). Tests include 3× vacuuming, Standard and Intensive coverage, mixed Vacuum and Mop rooms, and manual and scheduled plans. A [tester](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8256673035) reported successful single-room and mixed-mode multi-room [manual Freo Mind runs](docs/features.md#freo-mind-manual-trial). Freo Mind, [voice mopping](docs/features.md#explicit-mopping-by-voice) and [maintenance resets](docs/features.md#freo-z-ultra-maintenance) are experimental. Ordinary Start remains resume-only. |
 | Freo X Ultra (`EHf6cRNRGT`) | [Community report #3](https://github.com/jverret1989/Narwal-Cloud/issues/3) confirms US login, consumables, telemetry, errors, maps, history and settings reads. [@noanflaherty tested single-room Vacuum and Vacuum and mop](https://github.com/jverret1989/Narwal-Cloud/pull/5). |
-| Freo Z, Z10 series, Freo X and X Plus | Not verified. Testers welcome. |
+| Freo X Plus (`3rIGshGNAj`) | [Two US units](https://github.com/jverret1989/Narwal-Cloud/issues/6) reported maps, room lists, basic status and consumables. The [single-room vacuum trial](docs/features.md#freo-x-plus-vacuum-trial) is off by default. Live update recovery needs hardware testing. Charging status may be unavailable. |
+| Freo Z, Z10 series and Freo X | Not verified. Testers welcome. |
 | Other Narwal models | Unknown; testers welcome |
 
 A successful login does **not** guarantee that maps, station controls or advanced commands work on a particular robot. Capabilities are discovered from the cloud and reported telemetry; missing fields are not interpreted as supported features. REST account setup lists several regions; live MQTT broker mappings are currently known for `us`, `eu`, `il`, and `cn`. Other regions may have limited or unavailable live functionality.
@@ -163,7 +164,7 @@ See the remaining percentage and hours of cloud-reported timed consumables, such
 
 #### Experimental replacement resets
 
-The Dust Bin Filter, Side Brush, Main/Roller Brush and Station Bag buttons send one replacement command. **Consumable reset diagnostics** shows the cloud readings before and after the attempt. Check the Narwal app to confirm the result on your robot. If the result is unconfirmed or another counter changed, do not repeat the command. See [how verification works](docs/features.md#consumable-reset-diagnostics).
+Where supported, the Dust Bin Filter, Side Brush, Main/Roller Brush and Station Bag buttons send one replacement command. On Freo Z Ultra, reset the main brush in the Narwal app after replacement. **Consumable reset diagnostics** shows the cloud readings before and after the attempt. Check the Narwal app to confirm the result on your robot. If the result is unconfirmed or another counter changed, do not repeat the command. See [how verification works](docs/features.md#consumable-reset-diagnostics).
 
 #### Flow 2 station filter
 

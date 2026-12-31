@@ -151,6 +151,11 @@ a.care_parts=[{name:'Caster'},{name:'Cleaning Tray'}];
 const care=card._maintenance();
 for(const text of ['62% remaining · 75 d','Dust Bin Filter','Cleaning Tray','Caster'])assert(care.find(text),text);
 assert(!care.find('Reset'));
+card._config.maintenance=[{entity:'sensor.brush',name:'Zero-tangling floating brush',reset:'button.old'}];
+card._hass.states['sensor.brush']={state:'99',attributes:{remaining_hours:296}};
+const brush=card._maintenance();
+assert(brush.find('Reset in Narwal after replacement'));
+assert(!brush.find('Reset'));
 delete card._config.maintenance;
 delete a.care_parts;
 delete a.model_profile.cleaning_preferences.freo_mind_modes;
@@ -202,4 +207,19 @@ assert(find('Freo Mind reported · 1 of 1 rooms'));
 a.last_known_room=false;a.last_known_cleaning_fields=['cleaning_area'];card._render();
 assert(find('Current room')&&find('Area · Last known')&&find('Progress'));
 assert(!find('Time · Last known'));
-console.log('Freo X, Z Ultra and Flow 2 card checks passed');
+card._hass.states['vacuum.test']={state:'docked',attributes:{
+  robot_activity:'Idle',station_contact:'Docked',data_freshness:'Fresh',map_id:1,
+  model_profile:{cleaning_preferences:{name:'Freo X Plus'}},freo_x_plus_trial_enabled:true,
+  freo_x_plus_start_block:null,clean_start_block_reason:'General starts unavailable'}};
+card._render();
+find('Hall').click();find('Kitchen').click();
+assert.deepEqual([...card._selected],['2']);
+assert(!find('All rooms')&&!find('Mop')&&!find('Start selected rooms'));
+find('Vacuum one room').click();
+assert.deepEqual(calls.at(-1)[3],{command:'freo_x_plus_vacuum_trial',
+  params:{map_id:1,room_id:2,experimental_confirmed:true}});
+assert(calls.at(-1)[4].includes('Kitchen'));
+card._hass.states['vacuum.test'].attributes.freo_x_plus_start_block='Busy';
+card._render();
+assert(find('Vacuum one room').disabled);
+console.log('Freo X Plus, X Ultra, Z Ultra and Flow 2 card checks passed');

@@ -40,6 +40,7 @@
           "station_controls": "Enable experimental base station controls",
           "cleaning_preferences": "Enable experimental cleaning preferences",
           "freo_x_ultra_rooms": "Enable experimental Freo X Ultra area and Assist control (area requests vacuum once)",
+          "freo_x_plus_vacuum_trial": "Enable experimental Freo X Plus single-room vacuuming (supervise the robot)",
           "freo_z_ultra_room_trial": "Enable dashboard room cleaning (experimental on Freo X Ultra)",
           "freo_z_ultra_areas": "Enable Freo Z Ultra area and Assist control (area requests vacuum once)",
           "maintenance_resets": "Enable experimental maintenance reset buttons",

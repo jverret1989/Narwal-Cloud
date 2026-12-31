@@ -26,7 +26,7 @@ from .filter_probe import INFO_TOPIC, compare, decode_attention, reply_shape, sn
 from .capabilities import FEATURE_TOPIC, decode_features, command_supported, capability_state
 from .model_profile import ModelProfile
 from .cleaning_profile import ROOM_TRIAL_PRODUCT_IDS, z_ultra_settings_allowed, validate_cleaning
-from .cleaning_profile import FLOW2_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID, X_ULTRA_ROOM_MODES
+from .cleaning_profile import STREAM_PRODUCT_IDS, FREO_X_PLUS_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID, X_ULTRA_ROOM_MODES
 from .advanced_protocol import WASH_RIBS, blob
 from .polling import polling_policy, poll_due
 from .reliability import reconnect_delay, recover_silent_connection
@@ -39,7 +39,7 @@ from .map_history import capture_map, prune_maps
 from .zone_protocol import zone_start_payload, zone_rectangles
 from .live_protocol import task_code
 from .settings_protocol import GET_CONFIG, SET_CONFIG, SPECS, FEATURE_GATES, decode_config, encode_setting
-from .const import OPTION_SETTINGS, OPTION_PLANS, OPTION_Z_ULTRA_TRIAL, OPTION_X_ULTRA_ROOMS, OPTION_Z_ULTRA_AREAS
+from .const import OPTION_X_PLUS_TRIAL, OPTION_SETTINGS, OPTION_PLANS, OPTION_Z_ULTRA_TRIAL, OPTION_X_ULTRA_ROOMS, OPTION_Z_ULTRA_AREAS
 from homeassistant.helpers.storage import Store
 from .control_protocol import CLEANING, COMMANDS, VACUUM_COMMANDS, STATION_COMMANDS, command_allowed, decode_command_result, PREFERENCE_COMMANDS, PREFERENCE_OPTIONS, PREFERENCE_FIELDS, command_payload, clean_start_block, CleanStartDeferred
 from .control_protocol import paused_at_dock, PAUSED_DOCK_MESSAGE
@@ -208,6 +208,11 @@ class LiveStatus:
         self.automation_evidence = AutomationEvidence(self)
         self.history_store = Store(hass, 1, f'{DOMAIN}.{entry.entry_id}.history') if self.history_enabled else None
         self.profile = ModelProfile(coordinator.product_id)
+        self.x_plus_trial_enabled = (
+            coordinator.product_id == FREO_X_PLUS_PRODUCT_ID
+            and self.maps_enabled and self.controls_enabled
+            and entry.options.get(OPTION_X_PLUS_TRIAL) is True
+        )
         self.x_ultra_rooms_enabled = (
             coordinator.product_id == FREO_X_ULTRA_PRODUCT_ID
             and self.maps_enabled and self.controls_enabled
@@ -353,7 +358,7 @@ class LiveStatus:
                 if now - self._work_seen[key] <= WORK_MAX_AGE}
 
     def _cleaning_at_station(self):
-        return (self.profile.product_id == FLOW2_PRODUCT_ID
+        return (self.profile.product_id in STREAM_PRODUCT_IDS
                 and task_code(self.base, 1) in ACTIVE_TASKS
                 and self.base.get("station_contact_code") in (2, 3))
 
@@ -965,6 +970,7 @@ class LiveStatus:
                 'stream_last_check': self._stream_check,
                 'robot_task_code': task_code(self.base, 1),
                 'station_contact_code': self.base.get('station_contact_code'),
+                'charging_status_code': self.base.get('charging_status_code'),
                 'map_image_available': bool(self.map_png),
                 'map_error': self.map_error,
                 'display_map_subscribed': self.display_subscribed,
@@ -984,10 +990,10 @@ class LiveStatus:
                 'map_renders': self.map_renders, 'map_render_cache_hits': self.map_render_hits}
 
     def _recover_cleaning_stream(self, now):
-        """Ask only an already-cleaning Flow 2 for a short telemetry stream."""
+        """Ask only a supported robot already cleaning for a short telemetry stream."""
         reason = None
-        if self.profile.product_id != FLOW2_PRODUCT_ID:
-            reason = "Outside Flow 2 profile"
+        if self.profile.product_id not in STREAM_PRODUCT_IDS:
+            reason = "Outside supported stream profiles"
         elif not self.connected or not self.client or self.stop_event.is_set():
             reason = "Connection unavailable"
         elif not self.base_is_fresh() or now - self.base_at > 15:
@@ -1319,20 +1325,20 @@ class LiveStatus:
             return {**job,'state':'acknowledged'}
         return None
 
-    def clean_start_block_reason(self, *, z_ultra_trial=False):
+    def clean_start_block_reason(self, *, z_ultra_trial=False, x_plus_trial=False):
         """Explain the cached status guard; actual starts still request fresh status."""
         if self.base_is_fresh() and paused_at_dock(self.base):
             return PAUSED_DOCK_MESSAGE
         if not self.maps_enabled or not self.controls_enabled:
             return 'Enable map and vacuum controls first.'
         room_plan = self.profile.product_id in ROOM_TRIAL_PRODUCT_IDS and self.plans is not None
-        if not room_plan and not (z_ultra_trial and self.z_ultra_trial_enabled) and not self.profile.cleaning(self.capability_flags)['configured_cleaning']:
+        if not (x_plus_trial and self.x_plus_trial_enabled) and not room_plan and not (z_ultra_trial and self.z_ultra_trial_enabled) and not self.profile.cleaning(self.capability_flags)['configured_cleaning']:
             return 'Configured cleaning is not verified for this robot model.'
         if not self.base_is_fresh():
             return 'Waiting for fresh robot status.'
         if self.active_job_info():
             return 'A cleaning start is already acknowledged or active.'
-        return clean_start_block(self.base, allow_mop_drying=not (z_ultra_trial or room_plan))
+        return clean_start_block(self.base, allow_mop_drying=not (x_plus_trial or z_ultra_trial or room_plan))
 
     async def _fresh_clean_start(self, allow_mop_drying):
         self.pending = None
@@ -1435,10 +1441,24 @@ class LiveStatus:
             return await self._fetch_map_locked()
 
     @single_flight(action_key)
-    async def async_start_clean(self, rooms=None, mode=None, fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True, zone=None, expected_grid=None, room_preferences=None, precision=None, smart_clean=None, z_ultra_trial=False, area_rooms=False, mapped_names=None, z_ultra_plan=False, custom_settings=None):
+    async def async_start_clean(self, rooms=None, mode=None, fan=None, humidity=None, passes=1, expected_map_id=None, *, allow_mop_drying=True, zone=None, expected_grid=None, room_preferences=None, precision=None, smart_clean=None, x_plus_trial=False, z_ultra_trial=False, area_rooms=False, mapped_names=None, z_ultra_plan=False, custom_settings=None):
         if not self.maps_enabled or not self.controls_enabled:
             raise ServiceValidationError('Enable map and vacuum controls first.')
-        if custom_settings is not None:
+        if x_plus_trial:
+            # Separate opt-in. Never grant the Ultra presets, plans or area actions.
+            if (not self.x_plus_trial_enabled or self.profile.product_id != FREO_X_PLUS_PRODUCT_ID
+                    or z_ultra_trial or z_ultra_plan or area_rooms
+                    or type(expected_map_id) is not int or not 0 < expected_map_id < 2**31
+                    or not isinstance(rooms, list) or len(rooms) != 1
+                    or type(rooms[0]) is not int or not 0 < rooms[0] < 2**31
+                    or mode != 'Vacuum' or type(passes) is not int or passes != 1
+                    or any(v is not None for v in (fan, humidity, zone, expected_grid, room_preferences,
+                                                   precision, smart_clean, custom_settings, mapped_names))):
+                raise ServiceValidationError('Enable the Freo X Plus trial and select one room to vacuum.')
+            rooms = list(rooms)
+            fan = 2
+            allow_mop_drying = False
+        elif custom_settings is not None:
             permitted = (self.plans is not None if z_ultra_plan else self.z_ultra_trial_enabled)
             if (not permitted or self.profile.product_id != FREO_Z_ULTRA_PRODUCT_ID
                     or z_ultra_trial == z_ultra_plan or area_rooms or mode != 'Custom'
@@ -1514,7 +1534,7 @@ class LiveStatus:
             if needs_water and (base.get('clean_water_tank_code') != 1 or base.get('dirty_water_tank_code') != 1):
                 raise ServiceValidationError('Both water tanks must report normal for mopping.')
             try:
-                if not (z_ultra_trial or area_rooms or z_ultra_plan):
+                if not (x_plus_trial or z_ultra_trial or area_rooms or z_ultra_plan):
                     validate_cleaning(self.profile.cleaning(self.capability_flags), mode, fan, humidity, passes, room_preferences, precision, smart_clean, zone)
                 if zone is not None:
                     if rooms is not None or room_preferences is not None or precision is not None or smart_clean is not None or not self.profile.has_tanks() or self.capability_flags.get('multi_zone_clean') is False:

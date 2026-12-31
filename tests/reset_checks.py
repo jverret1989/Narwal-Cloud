@@ -84,9 +84,11 @@ class ResetChecks(unittest.IsolatedAsyncioTestCase):
                 for i,name in enumerate(["Zero-tangling floating brush","Base station disinfection dust bag",
                     "Silver Ion Mop","Replaceable insert bin","Dust Bin Filter","Cleaning Tray","Caster","Other"])]
         parts = parse_consumables(rows,FREO_Z_ULTRA_PRODUCT_ID)
-        self.assertEqual([reset_item(item) for item in parts.values()],[5,20,None,None,None])
+        self.assertEqual([reset_item(item) for item in parts.values()],[None,20,None,None,None])
         self.assertEqual([reset_item(item) for item in parse_consumables(rows).values()],[None,None,None,None,1])
         self.assertIsNone(reset_item(replace(parts["0"],reset_supported=False)))
+        self.assertIsNone(reset_item(replace(parts["0"], name="Roller Brush")))
+        self.assertEqual(reset_item(replace(parts["0"], name="Roller Brush", product_id="other")), 5)
         self.assertEqual([row["name"] for row in care_parts(rows,parts)],["Cleaning Tray","Caster"])
 
     async def test_four_packed_targets(self):

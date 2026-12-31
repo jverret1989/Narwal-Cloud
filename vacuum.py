@@ -1,7 +1,7 @@
 """Native vacuum entity; opt-in, experimental, no automatic cleaning."""
 from homeassistant.components.vacuum import StateVacuumEntity, VacuumActivity, VacuumEntityFeature
 from homeassistant.helpers.device_registry import DeviceInfo
-from .const import DOMAIN, VERSION, OPTION_Z_ULTRA_TRIAL
+from .const import DOMAIN, VERSION, OPTION_Z_ULTRA_TRIAL, OPTION_X_PLUS_TRIAL
 from .cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID, ROOM_TRIAL_PRODUCT_IDS, Z_ULTRA_PAIRS, Z_ULTRA_PRESETS
 from .cleaning_profile import X_ULTRA_ROOM_MODES
 from .zone_protocol import zone_rectangles
@@ -141,6 +141,8 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 'preferences_enabled':self.live.preferences_enabled,
                 'freo_z_ultra_trial_enabled': self.live.z_ultra_trial_enabled,
                 'freo_z_ultra_areas_enabled': self.live.z_ultra_areas_enabled,
+                'freo_x_plus_trial_enabled': self.live.x_plus_trial_enabled,
+                'freo_x_plus_start_block': self.live.clean_start_block_reason(x_plus_trial=True) if self.live.x_plus_trial_enabled else None,
                 'freo_x_ultra_rooms_enabled': self.live.x_ultra_rooms_enabled,
                 'freo_z_ultra_trial_modes': list(Z_ULTRA_PRESETS) if self.live.z_ultra_trial_enabled else [],
                 'care_parts': getattr(self._coordinator.client, 'care_parts', []) if self.live.profile.product_id == FREO_Z_ULTRA_PRODUCT_ID else [],
@@ -245,6 +247,12 @@ class NarwalCloudVacuum(StateVacuumEntity):
                 params['rooms'], 'Custom', expected_map_id=params['map_id'], z_ultra_trial=True,
                 custom_settings=params['settings'],
             )
+        if command == OPTION_X_PLUS_TRIAL:
+            if (not isinstance(params, dict) or set(params) != {'map_id', 'room_id', 'experimental_confirmed'}
+                    or params['experimental_confirmed'] is not True):
+                raise ServiceValidationError('Confirm the supervised single-room vacuum trial.')
+            return await self.live.async_start_clean(
+                [params['room_id']], 'Vacuum', expected_map_id=params['map_id'], x_plus_trial=True)
         if command == OPTION_Z_ULTRA_TRIAL:
             if isinstance(params, dict) and 'rooms' in params:
                 required = {'map_id', 'rooms', 'mode', 'passes', 'experimental_confirmed'}

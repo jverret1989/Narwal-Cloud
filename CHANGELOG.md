@@ -1,3 +1,18 @@
+## v0.28.28 - Freo X Plus trial and Freo Z Ultra testing (card v0.23.18)
+
+### Freo X Plus
+Thanks to [@kleivonen](https://github.com/jverret1989/Narwal-Cloud/issues/6) for testing two units. The optional dashboard trial requests one vacuum pass in one room. Enable live MQTT, vacuum controls, maps and the Freo X Plus trial. Choose **Clean → one room → Vacuum one room** and supervise the run. No mopping, schedules or Assist starts are enabled for this model.
+
+Live update recovery now includes the X Plus. Connection health exposes the charging code if reported. Station contact alone cannot establish charging.
+
+### Freo Z Ultra
+Thanks to [@panste13](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8256673035) for testing manual Freo Mind jobs. The dashboard brush reset left the app counter unchanged, so use the Narwal app for replacement resets on the main brush. Freo Mind stays manual and experimental.
+
+### Updating
+Update via HACS, restart Home Assistant and refresh the dashboard for card v0.23.18. [Re-import the voice blueprint](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.28/docs/features.md#explicit-mopping-by-voice) separately. Check **Test phrase only** before trying a unique sentence such as “blue orchid routine”. The new default is on. Existing explicit choices are preserved.
+
+Offline tests passed. The X Plus trial and recovery, and Assist phrase recognition, still need device testing.
+
 ## v0.28.27 - Freo Z Ultra, maintenance and voice testing (card v0.23.17)
 
 - Thanks to [@panste13 in issue #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8215744958) for the five-room capture and screenshots.

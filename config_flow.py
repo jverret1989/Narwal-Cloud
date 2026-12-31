@@ -7,7 +7,7 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .advanced_protocol import parse_room_overrides
-from .cleaning_profile import FREO_X_ULTRA_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID, ROOM_TRIAL_PRODUCT_IDS
+from .cleaning_profile import FREO_X_PLUS_PRODUCT_ID, FREO_X_ULTRA_PRODUCT_ID, FREO_Z_ULTRA_PRODUCT_ID, ROOM_TRIAL_PRODUCT_IDS
 from .cloud import CloudClient, CloudError
 from .const import (
     DEFAULT_REFRESH_MINUTES,
@@ -19,7 +19,7 @@ from .const import (
     OPTION_VACUUM_CONTROLS,
     OPTION_STATION_CONTROLS,
     OPTION_CLEANING_PREFERENCES,
-    OPTION_Z_ULTRA_TRIAL,
+    OPTION_Z_ULTRA_TRIAL, OPTION_X_PLUS_TRIAL,
     OPTION_X_ULTRA_ROOMS, OPTION_Z_ULTRA_AREAS,
     OPTION_RESET, OPTION_MAP, OPTION_HISTORY, OPTION_MAP_AUTO, OPTION_MAP_CACHE, OPTION_ROOM_OVERRIDES,
     OPTION_SETTINGS, OPTION_PLANS, REGIONS,
@@ -113,6 +113,8 @@ class NarwalMaintenanceOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         product = self.config_entry.data.get("product_id")
         room_options = [OPTION_Z_ULTRA_TRIAL] if product in ROOM_TRIAL_PRODUCT_IDS else []
+        if product == FREO_X_PLUS_PRODUCT_ID:
+            room_options.append(OPTION_X_PLUS_TRIAL)
         if product == FREO_X_ULTRA_PRODUCT_ID:
             room_options.append(OPTION_X_ULTRA_ROOMS)
         elif product == FREO_Z_ULTRA_PRODUCT_ID:
