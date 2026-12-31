@@ -44,6 +44,7 @@ class MaintenanceEntity(CoordinatorEntity):
         adjusted = item.used != raw.used
         return {
             "component_code": item.code,
+            "component_name": item.name,
             "cloud_type": item.cloud_type,
             "cloud_item_type": item.cloud_item_type,
             "part_icon": part_icon(item.code, item.name),

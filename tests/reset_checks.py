@@ -75,6 +75,20 @@ class ResetChecks(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch("integration.live.asyncio", SimpleNamespace(
             sleep=self.sleep, CancelledError=asyncio.CancelledError)))
 
+    def test_z_parts(self):
+        from integration.advanced_protocol import reset_item
+        from integration.cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID
+        from integration.cloud import parse_consumables, care_parts
+        rows = [dict(name=name,consumablesCode=str(i),usageDuration=30,totalDuration=100,
+                     progressBarSwitch=i<5,resetBtnSwitch=True)
+                for i,name in enumerate(["Zero-tangling floating brush","Base station disinfection dust bag",
+                    "Silver Ion Mop","Replaceable insert bin","Dust Bin Filter","Cleaning Tray","Caster","Other"])]
+        parts = parse_consumables(rows,FREO_Z_ULTRA_PRODUCT_ID)
+        self.assertEqual([reset_item(item) for item in parts.values()],[5,20,None,None,None])
+        self.assertEqual([reset_item(item) for item in parse_consumables(rows).values()],[None,None,None,None,1])
+        self.assertIsNone(reset_item(replace(parts["0"],reset_supported=False)))
+        self.assertEqual([row["name"] for row in care_parts(rows,parts)],["Cleaning Tray","Caster"])
+
     async def test_four_packed_targets(self):
         for name, code in [("Dust Bin Filter", 1), ("Side Brush", 3),
                            ("Roller Brush", 5), ("Station Bag", 20)]:

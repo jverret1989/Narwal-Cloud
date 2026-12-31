@@ -1,3 +1,10 @@
+## v0.28.27 - Freo Z Ultra, maintenance and voice testing (card v0.23.17)
+
+- Thanks to [@panste13 in issue #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8215744958) for the five-room capture and screenshots.
+- Try Freo Mind per room in Clean → Individual. Manual starts only. Check the app and reported smart flags during a supervised run. Existing plans keep fixed settings.
+- Parts shows station bag days, rounded-up hours and separate care guidance. Eligible Z Ultra roller brushes and station bags can offer experimental resets. Verify in Narwal only when a replacement is due.
+- Restart Home Assistant and refresh the dashboard. [Re-import the voice blueprint](https://github.com/jverret1989/Narwal-Cloud/blob/v0.28.27/docs/features.md#explicit-mopping-by-voice) and enable **Test phrase only** to check Assist without starting a mop job.
+
 ## v0.28.26 - Community-tested Freo Z Ultra room cleaning (card v0.23.16)
 
 - Thanks to [@panste13](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8198505324) for verifying three-pass vacuuming, Standard and Intensive coverage, mixed Vacuum and Mop rooms, and individual plans run manually and on schedule.

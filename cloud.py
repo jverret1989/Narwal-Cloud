@@ -164,6 +164,7 @@ class Consumable:
     cloud_type: int | None = None
     cloud_item_type: int | None = None
     part_image_url: str | None = None
+    product_id: str | None = None
 
     @property
     def local_filter_reset(self) -> bool:
@@ -199,7 +200,7 @@ class Consumable:
         return self.used >= self.total
 
 
-def parse_consumables(result: Any) -> dict[str, Consumable]:
+def parse_consumables(result: Any, product_id: str | None = None) -> dict[str, Consumable]:
     if not isinstance(result, list):
         raise CloudError("Consumables", "unexpected_format")
     items = {}
@@ -218,11 +219,28 @@ def parse_consumables(result: Any) -> dict[str, Consumable]:
             reset_supported=field(item, "reset_btn_switch", "resetBtnSwitch") in (True, 1, "1"),
             cloud_type=consumable_type(item.get("type")),
             cloud_item_type=consumable_type(field(item, "item_type", "itemType")),
-            part_image_url=part_image(item.get("icon"))[0],
+            part_image_url=part_image(item.get("icon"))[0], product_id=product_id,
         )
     if result and not items:
         raise CloudError("Consumables", "no_valid_counters")
     return items
+
+
+def care_parts(rows, items):
+    """Show only recognized care entries, separate from counters and reset buttons."""
+    names = {name.casefold(): name for name in (
+        "Dust Bin Filter", "Cleaning Tray", "Caster", "Heavy Duty Detergent", "Wood Polish",
+    )}
+    seen = {part.name.strip().casefold() for part in items.values()}
+    care = []
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            continue
+        key = row["name"].strip().casefold().replace("-", " ")
+        if key in names and key not in seen:
+            care.append({"name": names[key], "part_image_url": part_image(row.get("icon"))[0]})
+            seen.add(key)
+    return care
 
 
 class CloudClient:
@@ -245,6 +263,7 @@ class CloudClient:
         self.request_failures = 0
         self.last_request_error = None
         self.consumable_inventory = {}
+        self.care_parts = []
         self._consumable_fields = []
         self._auth_retry_after = 0.0
         self._auth_error_code = "unknown"
@@ -346,8 +365,9 @@ class CloudClient:
 
     async def consumables(self, device_id: str, product_id: str) -> dict[str, Consumable]:
         result = await self._read(CONSUMABLES_PATH, "Consumables", {"deviceId": device_id, "productId": product_id})
-        items = parse_consumables(result)
+        items = parse_consumables(result, product_id)
         self.consumable_inventory = consumable_inventory(self._consumable_fields, result, items)
+        self.care_parts = care_parts(result, items)
         return items
 
     def inventory_for_sensor(self):

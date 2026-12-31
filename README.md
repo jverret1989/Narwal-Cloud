@@ -56,7 +56,7 @@ In the card, open Settings → About Narwal – Cloud to see the product ID, act
 | --- | --- |
 | Narwal Flow 2 | Development model; partial real-device validation, ongoing testing |
 | Narwal Flow | Not verified; testers welcome |
-| Freo Z Ultra (`hEA7OEshlx`) | **Community-tested** [room cleaning](docs/features.md#freo-z-ultra-room-cleaning), Assist vacuuming and [individual settings](docs/features.md#individual-room-settings). Tests include 3× vacuuming, Standard and Intensive coverage, mixed Vacuum and Mop rooms, and manual and scheduled plans. [Voice mopping](docs/features.md#explicit-mopping-by-voice) remains experimental. Ordinary Start remains resume-only. |
+| Freo Z Ultra (`hEA7OEshlx`) | **Community-tested** [room cleaning](docs/features.md#freo-z-ultra-room-cleaning), Assist vacuuming and [individual settings](docs/features.md#individual-room-settings). Tests include 3× vacuuming, Standard and Intensive coverage, mixed Vacuum and Mop rooms, and manual and scheduled plans. [Manual Freo Mind](docs/features.md#freo-mind-manual-trial), [voice mopping](docs/features.md#explicit-mopping-by-voice) and [maintenance resets](docs/features.md#freo-z-ultra-maintenance) are experimental. Ordinary Start remains resume-only. |
 | Freo X Ultra (`EHf6cRNRGT`) | [Community report #3](https://github.com/jverret1989/Narwal-Cloud/issues/3) confirms US login, consumables, telemetry, errors, maps, history and settings reads. [@noanflaherty tested single-room Vacuum and Vacuum and mop](https://github.com/jverret1989/Narwal-Cloud/pull/5). |
 | Freo Z, Z10 series, Freo X and X Plus | Not verified. Testers welcome. |
 | Other Narwal models | Unknown; testers welcome |

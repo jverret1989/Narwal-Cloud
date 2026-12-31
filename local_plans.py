@@ -44,7 +44,7 @@ def validate_plan(data):
         raise ValueError('Select unique rooms on a valid map')
     mode = data['mode']
     if mode == 'Custom':
-        validate_z_settings(rooms, data.get('custom_settings'))
+        validate_z_settings(rooms, data.get('custom_settings'), allow_smart=False)
         if (any(data.get(k) is not None for k in ('zone','precision','smart_clean','room_preferences'))
                 or data['allow_mop_drying'] or (data['fan'],data['humidity'],data['passes']) != (2,2,1)):
             raise ValueError('Individual rooms cannot use shared options or interrupt drying')

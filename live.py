@@ -1449,6 +1449,9 @@ class LiveStatus:
                 raise ServiceValidationError('Invalid custom room request or dashboard cleaning disabled.')
             from copy import deepcopy
             rooms, custom_settings = list(rooms), deepcopy(custom_settings)
+            if z_ultra_plan and isinstance(custom_settings, dict) and any(
+                    isinstance(p, dict) and 'smart' in p for p in custom_settings.values()):
+                raise ServiceValidationError('Freo Mind is available for manual room starts only.')
             allow_mop_drying = False
         elif area_rooms:
             if (not self.area_rooms_enabled or self.profile.product_id not in ROOM_TRIAL_PRODUCT_IDS
@@ -1507,7 +1510,7 @@ class LiveStatus:
                     payload = z_custom_payload(snapshot, rooms, custom_settings)
                 except ValueError as err:
                     raise ServiceValidationError(str(err)) from None
-                needs_water = any(p['mode'] == 'Mop' for p in custom_settings.values())
+                needs_water = any(p['mode'] != 'Vacuum' for p in custom_settings.values())
             if needs_water and (base.get('clean_water_tank_code') != 1 or base.get('dirty_water_tank_code') != 1):
                 raise ServiceValidationError('Both water tanks must report normal for mopping.')
             try:

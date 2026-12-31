@@ -1,11 +1,11 @@
-/* Narwal Cloud Card v0.23.16 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.17 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
   if(valid(explicit))return explicit;
   if(valid(reported))return reported;
   const text = `${name||''} ${code||''}`.toLowerCase().replace(/[^a-z0-9]+/g,' ');
-  for(const [re,icon] of [[/dust\s*(bag|sack)|station bag/,'mdi:delete-outline'],[/filter/,'mdi:air-filter'],[/scraper|squeegee/,'mdi:format-paint'],[/brush cover|roller cover/,'mdi:rectangle-outline'],[/side brush/,'mdi:fan'],[/brush|roller/,'mdi:brush'],[/detergent|cleaning solution/,'mdi:bottle-tonic-outline'],[/crawler|mop|pad/,'mdi:layers-outline'],[/sensor|lidar|radar/,'mdi:radar'],[/caster|wheel/,'mdi:wheel']])if(re.test(text))return icon;
+  for(const [re,icon] of [[/insert bin/,'mdi:delete-outline'],[/cleaning tray/,'mdi:tray'],[/dust\s*(bag|sack)|station bag/,'mdi:delete-outline'],[/filter/,'mdi:air-filter'],[/scraper|squeegee/,'mdi:format-paint'],[/brush cover|roller cover/,'mdi:rectangle-outline'],[/side brush/,'mdi:fan'],[/brush|roller/,'mdi:brush'],[/detergent|cleaning solution/,'mdi:bottle-tonic-outline'],[/crawler|mop|pad/,'mdi:layers-outline'],[/sensor|lidar|radar/,'mdi:radar'],[/caster|wheel/,'mdi:wheel']])if(re.test(text))return icon;
   return 'mdi:tools';
 }
 // Furniture enum values documented by cvette/narwal-ha (MIT; see THIRD_PARTY_NOTICES.md).
@@ -125,9 +125,10 @@ class NarwalCloudCard extends HTMLElement {
         this._customZ=on?this._zDefaults(rooms,this._trialMode,this._trialPrefs):null;
       });
       if(this._customZ){
-        const {settings,summary}=this._zEditor(clean,rooms,names,this._customZ);
+        const {settings,summary}=this._zEditor(clean,rooms,names,this._customZ,true);
         const params={map_id:mapId,rooms,settings,experimental_confirmed:true};
-        const confirmation=['Individual room controls · Community tested',...summary,'Stay nearby and stop if the room or mode is wrong. Start now?'].join('\n');
+        const smart=Object.values(settings).some(p=>p.smart);
+        const confirmation=[smart?'Experimental Freo Mind · If ignored, the robot may use standard settings.':'Individual room controls · Community tested',...summary,'Stay nearby and stop if the room or mode is wrong. Start now?'].join('\n');
         actions.append(this._button('Start custom cleaning','start',()=>this._call('vacuum','send_command',id,{command:'freo_z_custom_rooms',params},confirmation),!!block||!rooms.length||rooms.length>16));
         return;
       }
@@ -182,7 +183,7 @@ class NarwalCloudCard extends HTMLElement {
   _zChoice(parent,individual,change){
     parent.append(this._segments('Room settings',[[false,'Shared'],[true,'Individual · 3× & coverage']],individual,change));
     parent.append(this._el('small','plan-note',individual?
-      'Community tested · Choose Vacuum or Mop for each room. Test manually before scheduling.':
+      'Fixed settings · Community tested. Choose Vacuum or Mop per room and test before scheduling.':
       'Choose Individual for up to 3 cycles and Standard or Intensive coverage.'));
   }
   _zDefaults(rooms,mode,prefs={}){
@@ -190,7 +191,7 @@ class NarwalCloudCard extends HTMLElement {
     return Object.fromEntries(rooms.map(r=>[r,{mode:mop?'Mop':'Vacuum',fan:prefs.fan??2,
       humidity:prefs.humidity??1,passes:prefs.passes??1,coverage:1}]));
   }
-  _zEditor(clean,rooms,names,draft){
+  _zEditor(clean,rooms,names,draft,manual=false){
     const specs=this._profile().custom_rooms;
     if(!rooms.length||rooms.length>16)clean.append(this._el('small','plan-warning','Select 1 to 16 rooms.'));
 
@@ -202,8 +203,20 @@ class NarwalCloudCard extends HTMLElement {
       p[level]??=2;
       const label=level==='fan'?'Suction':'Mopping Humidity';
       const title=(i+1)+'. '+names[i];
-      clean.append(this._el('strong','',title),
-        this._segments('Mode',[['Vacuum','Vacuum'],['Mop','Mop']],p.mode,x=>p.mode=x),
+      clean.append(this._el('strong','',title));
+      const modes=this._profile().freo_mind_modes;
+      if(manual&&Array.isArray(modes)&&modes.length){
+        clean.append(this._segments('Control',[[false,'Fixed'],[true,'Freo Mind (experimental)']],!!p.smart,on=>p.smart=on));
+        if(p.smart){
+          const mode=p.smartMode??p.mode;
+          clean.append(this._segments('Freo Mind mode',modes.map(m=>[m,m]),mode,x=>p.smartMode=x),
+            this._el('small','plan-note','Freo Mind may adjust settings. Supervise this test and check the Narwal app.'));
+          settings[rid]={mode,smart:true};
+          summary.push([title,mode,'Freo Mind'].join(' · '));
+          return;
+        }
+      }
+      clean.append(this._segments('Mode',[['Vacuum','Vacuum'],['Mop','Mop']],p.mode,x=>p.mode=x),
         this._segments(label,this._options(level),p[level],x=>p[level]=x),
         this._segments('Cleaning cycles',specs?.passes??[[1,'1×'],[2,'2×'],[3,'3×']],p.passes,x=>p.passes=x),
         this._segments('Coverage',coverage,p.coverage,x=>p.coverage=x));
@@ -456,8 +469,13 @@ class NarwalCloudCard extends HTMLElement {
   _maintenance(){
     const panel=this._el('div','panel');
     panel.append(this._el('h2','','Parts and consumables'));
+    const a=this._state('entity')?.attributes||{};
+    const z=this._profile(a).name==='Freo Z Ultra';
+    const shown=new Set();
     for(const x of this._config.maintenance||[]){
       const state=this._hass.states[x.entity], attrs=state?.attributes||{};
+      const name=(attrs.component_name||x.name||'').toLowerCase().trim();
+      shown.add(name);
       const v=this._available(state)?this._number(attrs.remaining_percent??state.state):null;
       const row=this._el('div','part'), body=this._el('div','part-body');
       row.append(this._partImage(x,attrs));
@@ -467,8 +485,10 @@ class NarwalCloudCard extends HTMLElement {
       }else{
         const pct=Math.max(0,Math.min(100,v));
         const hours=attrs.remaining_hours;
+        const days=z&&name==='base station disinfection dust bag';
+        const remaining=days?Math.ceil(hours/24)+' d':(z?Math.ceil(hours):Math.round(hours))+' h';
         const label=pct===0?'0% remaining · Maintenance due':
-          (pct<1?'<1':Math.round(pct))+'% remaining'+(typeof hours==='number'?' · '+Math.round(hours)+' h':'');
+          (pct<1?'<1':Math.round(pct))+'% remaining'+(typeof hours==='number'?' · '+remaining:'');
         body.append(this._el('small','',label));
         const bar=this._el('div',pct===0?'progress due':pct<=20?'progress low':'progress');
         const fill=this._el('div');
@@ -480,6 +500,9 @@ class NarwalCloudCard extends HTMLElement {
       }
       row.append(body);
       const reset=this._resetRef(x);
+      if(z&&!reset&&name==='silver ion mop')body.append(this._el('small','','Reset in Narwal after replacement'));
+      if(z&&reset&&['zero-tangling floating brush','base station disinfection dust bag'].includes(name))
+        body.append(this._el('small','','Experimental reset · Verify in Narwal'));
       if(reset){
         const local=attrs.local_filter_reset;
         const prompt=attrs.sensor_reminder?'Does the Narwal app show Sensors at 100%? Set only the Home Assistant reminder to 100% and track future usage from here.':
@@ -487,6 +510,19 @@ class NarwalCloudCard extends HTMLElement {
         row.append(this._button(local||attrs.sensor_reminder?'Reset in HA':'Reset','link',()=>this._call('button','press',reset,{},prompt),!this._buttonAvailable(this._hass.states[reset])));
       }
       panel.append(row);
+    }
+    if(z){
+      const care=new Map((a.care_parts||[]).map(part=>[part.name,part]));
+      for(const name of ['Dust Bin Filter','Cleaning Tray'])if(!care.has(name))care.set(name,{name});
+      panel.append(this._el('h3','','Care guide'));
+      for(const [name,part] of care){
+        if(shown.has(name.toLowerCase()))continue;
+        const row=this._el('div','part'),body=this._el('div','part-body');
+        const note=name==='Dust Bin Filter'?'Clean regularly and let the filter dry completely before refitting.':
+          name==='Cleaning Tray'?'Rinse the tray and cleaning base regularly.':'See the Narwal app for care instructions.';
+        body.append(this._el('strong','',name),this._el('small','',note));
+        row.append(this._partImage({name},part),body);panel.append(row);
+      }
     }
     if(!this._config.maintenance?.length)panel.append(this._el('div','empty','Configure maintenance sensors to show parts and remaining life.'));
     return panel;
@@ -543,7 +579,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.16'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.17'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));
@@ -786,6 +822,11 @@ class NarwalCloudCard extends HTMLElement {
     if(!fresh){const freshness=a.data_freshness??this._sensor('freshness_entity');const notice=this._el('div','connection-notice');const icon=this._el('ha-icon');icon.setAttribute('icon','mdi:cloud-alert-outline');const label=freshness==='Cached'?'Reconnecting or waiting for the robot · last reported readings only':'Waiting for fresh robot status';notice.append(icon,this._el('span','',label+' · robot commands disabled'));notice.setAttribute('role','status');card.append(notice);}
     const clean=this._el('section','clean-page');card.append(clean);
     if(this._showMetrics(v))clean.append(this._metrics(a));
+    const observed=job?.reported_settings;
+    if(job?.source==='robot_current_task'&&observed?.task_type===5&&Array.isArray(observed.in_room_order)){
+      const count=observed.in_room_order.filter(r=>r.smart===1).length;
+      if(count)clean.append(this._el('small','plan-note','Freo Mind reported · '+count+' of '+observed.in_room_order.length+' rooms'));
+    }
     const toolbar=this._el('div','mapbar');toolbar.append(this._el('strong','','Floor map'));
     if(mapEnabled){const tools=this._el('div','map-tools');if(ma.auto_refresh)tools.append(this._el('span','auto-map-label','Auto refresh'));if(this._ref('refresh_entity'))tools.append(this._mapTool('mdi:refresh','Refresh current map',()=>this._call('button','press',this._ref('refresh_entity')),running||!this._buttonAvailable(this._state('refresh_entity'))));if(flags.multi_map!==false)tools.append(this._mapTool('mdi:layers-search-outline','Refresh saved floors',()=>this._call('vacuum','send_command',this._config.entity,{command:'refresh_saved_maps'}),!available||running));toolbar.append(tools);}clean.append(toolbar);
     const saved=Array.isArray(ma.saved_maps)?ma.saved_maps.filter(x=>Number.isSafeInteger(x?.map_id)&&x.map_id>0):[];

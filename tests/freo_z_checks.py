@@ -151,6 +151,30 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         await self.vacuum.async_clean_segments(["7:9"])
         self.assertEqual(self.writes(), [start_payload(self.map, [9], "Vacuum", 2, 2, 1)])
 
+    async def test_z_freo_mind(self):
+        from integration.advanced_protocol import decode_current_task, pb_int
+        for code, mode in enumerate(("Vacuum","Mop","Vacuum and mop","Vacuum then mop"),2):
+            self.robot()
+            args = dict(map_id=7, rooms=[8], experimental_confirmed=True,
+                        settings={"8":dict(mode=mode,smart=True)})
+            self.base["dirty_water_tank_code"] = 2
+            if mode != "Vacuum":
+                with self.assertRaises(HAError):
+                    await self.vacuum.async_send_command("freo_z_custom_rooms", args)
+                self.assertFalse(self.writes())
+                self.base["dirty_water_tank_code"] = 1
+            await self.vacuum.async_send_command("freo_z_custom_rooms", args)
+            payload, = self.writes()
+            job = decode_current_task(pb_int(1,1)+bytes([18])+payload[1:],include_settings=True)
+            expected = dict(mode=code,smart=1,overlap=1)
+            if code != 3:
+                expected.update(fan=2,vacuum_cycles=1)
+            if code != 2:
+                expected.update(humidity=2,mop_cycles=1)
+            if code == 4:
+                expected.update(combined_cycles=1)
+            self.assertEqual(job["reported_settings"],dict(task_type=5,in_room_order=[expected]))
+
     async def test_custom_settings(self):
         from integration.advanced_protocol import decode_current_task, pb_int
         args = dict(map_id=7, rooms=[9,8], experimental_confirmed=True, settings={
@@ -167,7 +191,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         for change in [dict(map_id=1),dict(rooms=[9,9]),dict(settings={}),dict(experimental_confirmed=False)]:
             with self.assertRaises(HAError):
                 await send(**change)
-        for bad in [dict(fan=True),dict(passes=4),dict(humidity=1),dict(coverage=0)]:
+        for bad in [dict(smart=True),dict(smart=1),dict(fan=True),dict(passes=4),dict(humidity=1),dict(coverage=0)]:
             with self.assertRaises(HAError):
                 await send(settings={**args["settings"],"9":{**args["settings"]["9"], **bad}})
         self.map["blocked"] = [8]
@@ -263,6 +287,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
                     return
                 self.assertEqual(live.profile.cleaning()["custom_rooms"]["passes"][-1][0],3)
                 for bad in (dict(mode="Vacuum"),dict(allow_mop_drying=True),dict(custom_settings={}),
+                            dict(custom_settings={**settings,"9":{"mode":"Vacuum","smart":True}}),
                             dict(custom_settings={**settings,"9":{**settings["9"],"coverage":3}})):
                     with self.assertRaises(HAError):
                         await plans.command("save_plan", {"plan": {**plan,**bad}})
@@ -348,7 +373,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         profile = self.live.profile.cleaning()
         self.assertCountEqual(profile["community_tested"],
                               ["room_cleaning", "area_cleaning", "custom_rooms", "scheduled_cleaning"])
-        self.assertEqual(profile["experimental"], ["mop_area"])
+        self.assertEqual(profile["experimental"], ["mop_area", "freo_mind"])
         self.assertFalse(profile["configured_cleaning"])
         self.robot(FREO_X_ULTRA_PRODUCT_ID)
         self.assertNotIn("custom_rooms", self.live.profile.cleaning().get("community_tested", []))

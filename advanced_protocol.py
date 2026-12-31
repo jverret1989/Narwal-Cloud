@@ -7,6 +7,7 @@ import json
 import zlib
 from .live_protocol import fields, unframe, varint, pb_int, encode_varint
 from .native_trajectory import decode_trajectory
+from .cleaning_profile import FREO_Z_ULTRA_PRODUCT_ID
 
 MAP_TOPIC = 'map/get_map'
 START_TOPIC = 'clean/start_clean'
@@ -20,7 +21,18 @@ RESET_ITEMS = {'station bag':20, 'station dust bag':20, 'dust bin filter':1, 'du
                'roller brush':5, 'main brush':5}
 
 def reset_item(item):
-    return RESET_ITEMS.get(item.name.strip().casefold()) if item.reset_supported else None
+    if not item.reset_supported:
+        return None
+    name = item.name.strip().casefold()
+    if getattr(item, 'product_id', None) == FREO_Z_ULTRA_PRODUCT_ID:
+        # Issue #4. No confirmed replacement ID for the insert bin or Silver Ion Mop.
+        if name in ('dust bin filter', 'dustbin filter'):
+            return None
+        if name == 'zero-tangling floating brush':
+            return 5
+        if name == 'base station disinfection dust bag':
+            return 20
+    return RESET_ITEMS.get(name)
 
 def blob(n, data):
     return encode_varint(n << 3 | 2) + encode_varint(len(data)) + data
@@ -130,21 +142,37 @@ def z_custom_payload(snapshot, rooms, settings):
     body = pb_int(1, snapshot['map_id'])
     for order, rid in enumerate(rooms, 1):
         pref = settings[str(rid)]
-        vacuum = pref['mode'] == 'Vacuum'
-        level = 'fan' if vacuum else 'humidity'
-        param = (pb_int(1, 2 if vacuum else 3) + pb_int(2 if vacuum else 4, pref[level])
-                 + pb_int(5 if vacuum else 6, pref['passes']) + pb_int(8, pref['coverage']))
+        mode = MODES[pref['mode']][0]
+        if pref.get('smart'):
+            # Issue #4 task 5, room field 9. Standard fallback if smart is ignored.
+            param = pb_int(1, mode)
+            if mode != 3:
+                param += pb_int(2, 2)
+            if mode != 2:
+                param += pb_int(4, 2)
+            for field in {2:(5,), 3:(6,), 4:(5,6,7), 5:(5,6)}[mode]:
+                param += pb_int(field, 1)
+            param += pb_int(8, 1) + pb_int(9, 1)
+        else:
+            level = 'fan' if mode == 2 else 'humidity'
+            param = (pb_int(1, mode) + pb_int(2 if mode == 2 else 4, pref[level])
+                     + pb_int(5 if mode == 2 else 6, pref['passes']) + pb_int(8, pref['coverage']))
         body += blob(2, blob(1, pb_int(1, 1) + pb_int(2, rid)) + blob(2, param) + pb_int(3, order))
     return blob(1, body + pb_int(5, 5))
 
 
-def validate_z_settings(rooms, settings):
+def validate_z_settings(rooms, settings, *, allow_smart=True):
     if not 1 <= len(rooms) <= 16 or len(set(rooms)) != len(rooms):
         raise ValueError('Choose 1 to 16 distinct rooms')
     if not isinstance(settings, dict) or set(settings) != {str(r) for r in rooms}:
         raise ValueError('Missing or extra room preferences')
     for rid in rooms:
         pref = settings[str(rid)]
+        if isinstance(pref, dict) and 'smart' in pref:
+            if (not allow_smart or pref['smart'] is not True or set(pref) != {'mode','smart'}
+                    or not isinstance(pref['mode'], str) or pref['mode'] not in MODES):
+                raise ValueError('Freo Mind requires a manual start and a supported room mode')
+            continue
         if not isinstance(pref, dict) or pref.get('mode') not in ('Vacuum', 'Mop'):
             raise ValueError('Choose Vacuum or Mop for each room')
         vacuum = pref['mode'] == 'Vacuum'
