@@ -297,7 +297,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
     async def test_x_rejects_individual_schedule(self):
         await self._plan_schedule(FREO_X_ULTRA_PRODUCT_ID, individual=True)
 
-    async def _plan_schedule(self,product,individual=False,manual=False):
+    async def _plan_schedule(self,product,individual=False,manual=False,drying=None):
         from integration.advanced_protocol import z_custom_payload
         from datetime import datetime, timedelta, timezone
         from integration import local_plans
@@ -317,9 +317,13 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
                     passes=2,days=[start.weekday()],time="09:01",enabled=True)
         with patch.object(local_plans, "dt_util") as clock:
             clock.now.return_value = clock.utcnow.return_value = start
-            for bad in (dict(passes=3,mode="Vacuum and mop"),dict(allow_mop_drying=True),dict(fan=5)):
-                with self.assertRaises(HAError):
-                    await plans.command("save_plan", {"plan": {**plan, **bad}})
+            if drying is not None:
+                self.base.update(self.drying_status())
+                plan["allow_mop_drying"] = drying
+            else:
+                for bad in (dict(passes=3,mode="Vacuum and mop"),dict(allow_mop_drying=True),dict(fan=5)):
+                    with self.assertRaises(HAError):
+                        await plans.command("save_plan", {"plan": {**plan, **bad}})
             if individual:
                 settings = {"9":dict(mode="Vacuum",fan=3,passes=3,coverage=2),
                             "8":dict(mode="Mop",humidity=2,passes=1,coverage=1)}
@@ -346,14 +350,71 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
                 await plans.command("run_plan", {"id":next(iter(plans.plans))})
                 self.assertEqual(self.writes(), [z_custom_payload(self.map,[9,8],settings)])
                 return
-            self.assertFalse(next(iter(plans.plans.values()))["allow_mop_drying"])
+            self.assertEqual(next(iter(plans.plans.values()))["allow_mop_drying"],bool(drying))
             self.assertFalse(self.writes())
             due = start + timedelta(minutes=1)
             clock.now.return_value = clock.utcnow.return_value = due
             await plans.tick(due)
             await plans.tick(due)
             expected = z_custom_payload(self.map,[9,8],settings) if individual else start_payload(self.map,[9,8],"Vacuum",2,2,2)
-            self.assertEqual(self.writes(), [expected])
+            self.assertEqual(self.writes(), [] if drying is False else [expected])
+
+    @staticmethod
+    def drying_status(tasks=((14,0),(19,1)), wash=4):
+        from integration.advanced_protocol import blob, pb_int
+        from integration.live_protocol import decode_status, TOPICS
+        data = blob(3, pb_int(1,14)+pb_int(12,4))+pb_int(11,2)+pb_int(30,7)
+        for task, paused in tasks:
+            fields = pb_int(1,task)+pb_int(2,paused)
+            if task == 14:
+                fields += pb_int(12,wash)
+            data += blob(32,fields)
+        return decode_status(TOPICS[0],data)
+
+    def test_flow_drying_guard(self):
+        from integration.control_protocol import clean_start_block
+        def guard(status):
+            return clean_start_block(status, product_id=FLOW2_PRODUCT_ID)
+        base = self.drying_status()
+        self.assertEqual(base["paused_parallel_tasks"],[19])
+        self.assertIsNone(guard(base))
+        self.assertIsNone(guard(self.drying_status([(19,1),(14,0)])))
+        self.assertIsNone(guard(self.drying_status([(14,0)])))
+        self.assertTrue(clean_start_block(base,False,product_id=FLOW2_PRODUCT_ID))
+        self.assertTrue(clean_start_block(base))
+        self.assertTrue(clean_start_block(base,product_id=FREO_Z_ULTRA_PRODUCT_ID))
+        for tasks in ([(19,1)],[(14,0),(19,0)],[(14,1),(19,0)],[(14,1),(19,1)],
+                      [(14,0),(19,1),(20,0)],[(14,0),(19,2)],[(14,0),(19,1),(19,1)]):
+            self.assertTrue(guard(self.drying_status(tasks)),tasks)
+        self.assertTrue(guard(self.drying_status(wash=3)))
+        for change in (dict(station_contact_code=1),dict(parallel_task_unknown=True),
+                       dict(paused_parallel_tasks=[]),dict(parallel_wash_statuses=[]),
+                       dict(robot_task_status_fields={"1":[1]}),
+                       dict(robot_task_status_fields={"1":[14],"2":[1],"12":[4]}),
+                       dict(robot_task_status_fields={"1":[14],"12":[3]})):
+            self.assertTrue(guard({**base,**change}),change)
+
+    async def test_flow_drying_preflight(self):
+        for conflict in (True,False):
+            self.robot(FLOW2_PRODUCT_ID,enabled=False)
+            self.base.update(self.drying_status())
+            self.live.base = self.base
+            self.live.base_is_fresh = lambda: True
+            self.assertIsNone(self.live.clean_start_block_reason())
+            if conflict:
+                self.live._exchange.side_effect = [
+                    {"result_code":1,"base_status":self.base},
+                    {"result_code":1,"base_status":self.drying_status([(14,0),(19,0)])}]
+                with self.assertRaises(HAError):
+                    await self.live.async_start_clean([8],"Vacuum",2,2,expected_map_id=7)
+                self.assertFalse(self.writes())
+            else:
+                await self.live.async_start_clean([8],"Vacuum",2,2,expected_map_id=7)
+                self.assertEqual(self.writes(),[start_payload(self.map,[8],"Vacuum",2,2,1)])
+
+    async def test_flow_drying_schedule(self):
+        for allow in (False,True):
+            await self._plan_schedule(FLOW2_PRODUCT_ID,drying=allow)
 
     def test_observed_settings(self):
         from integration.advanced_protocol import blob, pb_int, decode_current_task
@@ -416,8 +477,8 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         self.robot()
         profile = self.live.profile.cleaning()
         self.assertCountEqual(profile["community_tested"],
-                              ["room_cleaning", "area_cleaning", "custom_rooms", "scheduled_cleaning"])
-        self.assertEqual(profile["experimental"], ["mop_area", "freo_mind"])
+                              ["room_cleaning", "area_cleaning", "custom_rooms", "scheduled_cleaning", "mop_area", "freo_mind"])
+        self.assertEqual(profile["experimental"], [])
         self.assertFalse(profile["configured_cleaning"])
         self.robot(FREO_X_ULTRA_PRODUCT_ID)
         self.assertNotIn("custom_rooms", self.live.profile.cleaning().get("community_tested", []))

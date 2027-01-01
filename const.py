@@ -17,7 +17,7 @@ OPTION_Z_ULTRA_TRIAL = "freo_z_ultra_room_trial"
 OPTION_Z_ULTRA_AREAS = "freo_z_ultra_areas"
 OPTION_X_ULTRA_ROOMS = "freo_x_ultra_rooms"
 OPTION_X_PLUS_TRIAL = "freo_x_plus_vacuum_trial"
-VERSION = "0.28.28"
+VERSION = "0.28.29"
 
 OPTION_RESET = "maintenance_resets"
 OPTION_MAP = "map_controls"

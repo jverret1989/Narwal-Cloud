@@ -64,9 +64,10 @@ PROFILES[FREO_Z_ULTRA_PRODUCT_ID] = {
         'passes': [[1, '1×'], [2, '2×'], [3, '3×']],
         'coverage': [[1, 'Standard'], [2, 'Intensive']],
     },
-    'community_tested': ['room_cleaning', 'area_cleaning', 'custom_rooms', 'scheduled_cleaning'],
+    'community_tested': ['room_cleaning', 'area_cleaning', 'custom_rooms', 'scheduled_cleaning',
+                         'mop_area', 'freo_mind'],
     'freo_mind_modes': list(X_ULTRA_ROOM_MODES),
-    'experimental': ['mop_area', 'freo_mind'],
+    'experimental': [],
 }
 
 

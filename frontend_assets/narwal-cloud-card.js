@@ -1,4 +1,4 @@
-/* Narwal Cloud Card v0.23.18 — bundled or standalone HA Lovelace custom card. */
+/* Narwal Cloud Card v0.23.19 — bundled or standalone HA Lovelace custom card. */
 function narwalPartIcon(name, code, explicit, reported) {
   const generic = new Set(['mdi:tools','mdi:percent','mdi:wrench','mdi:wrench-outline']);
   const valid = x => typeof x === 'string' && /^mdi:[a-z0-9-]+$/.test(x) && !generic.has(x);
@@ -128,7 +128,7 @@ class NarwalCloudCard extends HTMLElement {
         const {settings,summary}=this._zEditor(clean,rooms,names,this._customZ,true);
         const params={map_id:mapId,rooms,settings,experimental_confirmed:true};
         const smart=Object.values(settings).some(p=>p.smart);
-        const confirmation=[smart?'Experimental Freo Mind · If ignored, the robot may use standard settings.':'Individual room controls · Community tested',...summary,'Stay nearby and stop if the room or mode is wrong. Start now?'].join('\n');
+        const confirmation=[smart?'Freo Mind · Community tested. The robot may adjust settings.':'Individual room controls · Community tested',...summary,'Stay nearby and stop if the room or mode is wrong. Start now?'].join('\n');
         actions.append(this._button('Start custom cleaning','start',()=>this._call('vacuum','send_command',id,{command:'freo_z_custom_rooms',params},confirmation),!!block||!rooms.length||rooms.length>16));
         return;
       }
@@ -206,11 +206,11 @@ class NarwalCloudCard extends HTMLElement {
       clean.append(this._el('strong','',title));
       const modes=this._profile().freo_mind_modes;
       if(manual&&Array.isArray(modes)&&modes.length){
-        clean.append(this._segments('Control',[[false,'Fixed'],[true,'Freo Mind (experimental)']],!!p.smart,on=>p.smart=on));
+        clean.append(this._segments('Control',[[false,'Fixed'],[true,'Freo Mind']],!!p.smart,on=>p.smart=on));
         if(p.smart){
           const mode=p.smartMode??p.mode;
           clean.append(this._segments('Freo Mind mode',modes.map(m=>[m,m]),mode,x=>p.smartMode=x),
-            this._el('small','plan-note','Freo Mind may adjust settings. Supervise this test and check the Narwal app.'));
+            this._el('small','plan-note','Freo Mind may adjust settings. Check the selected modes in the Narwal app.'));
           settings[rid]={mode,smart:true};
           summary.push([title,mode,'Freo Mind'].join(' · '));
           return;
@@ -580,7 +580,7 @@ class NarwalCloudCard extends HTMLElement {
   _suctionOptions(value){const options=this._options('fan');return this._profile().legacy_fan_codes?.includes(Number(value))?[...options,[Number(value),`Saved legacy level ${value}`]]:options;}
   _cycles(three){return this._options('passes').filter(([v])=>three||v<=2);}
   _cleanModes(a){const reported=a.model_profile?.room_cleaning_modes;const allowed=this._profile(a).modes||[];return Array.isArray(reported)?allowed.filter(x=>reported.includes(x)):[];}
-  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.18'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
+  _about(a){const panel=this._el('section','panel');panel.append(this._el('h2','','About Narwal – Cloud'));for(const [k,v] of [['Integration version',a.integration_version],['Card version','0.23.19'],['Product ID',a.model_profile?.product_id],['Compatibility profile',this._profile(a).name],['Profile status',this._profile(a).status]]){const row=this._el('div','dock-row');row.append(this._el('span','',k),this._el('strong','',v||'Unavailable'));panel.append(row);}return panel;}
 
   _roomPrefsFor(ids, existing, defaults){
     return Object.fromEntries(ids.map(r=>[String(r),{...defaults,...(existing?.[String(r)]||{}),precision:existing?.[String(r)]?existing[String(r)].precision??1:defaults.precision??1}]));
@@ -898,7 +898,7 @@ class NarwalCloudCard extends HTMLElement {
       }
       clean.append(chips);
     }
-    if(a.freo_x_ultra_rooms_enabled===true||a.freo_z_ultra_areas_enabled===true)clean.append(this._el('small','plan-note',a.freo_z_ultra_areas_enabled?'Assist vacuuming · Community tested. Map vacuum segments to areas in the vacuum entity settings. Voice mopping requires a separate experimental automation.':'Map vacuum segments to areas in the vacuum entity settings. Home Assistant area requests vacuum once. Use clean_rooms for explicit mopping.'));
+    if(a.freo_x_ultra_rooms_enabled===true||a.freo_z_ultra_areas_enabled===true)clean.append(this._el('small','plan-note',a.freo_z_ultra_areas_enabled?'Community tested · Assist vacuums mapped areas. For mopping, set up the separate Narwal blueprint.':'Map vacuum segments to areas in the vacuum entity settings. Home Assistant area requests vacuum once. Use clean_rooms for explicit mopping.'));
     else if(xPlus)clean.append(this._el('small','plan-note','Experimental Freo X Plus · Select one room for one supervised vacuum pass.'));
     else if(!selectable&&this._profile(a).name==='Freo X Plus')clean.append(this._el('small','plan-note','Enable the experimental Freo X Plus single-room vacuum trial in integration options.'));
     else if(!selectable&&this._profile(a).room_plans)clean.append(this._el('small','plan-note','Enable dashboard room cleaning in the integration options to select rooms here.'));

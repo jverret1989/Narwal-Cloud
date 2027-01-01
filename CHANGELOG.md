@@ -1,3 +1,10 @@
+## v0.28.29 - Flow 2 drying and Freo Z Ultra testing (card v0.23.19)
+
+- Thanks to [@meni123 in #9](https://github.com/jverret1989/Narwal-Cloud/issues/9#issuecomment-8282177132) for identifying the paused background task. A docked Flow 2 can now request a clean during confirmed mop drying with parallel tasks 14 and 19 when only task 19 is paused. The robot still decides whether to accept the start. Hardware confirmation is pending.
+- Scheduled starts respect the existing drying option. Diagnostics now identify paused parallel tasks and wash statuses. Station and maintenance actions still require idle status.
+- Thanks to [@panste13 in #4](https://github.com/jverret1989/Narwal-Cloud/issues/4#issuecomment-8276666283) for verifying Assist mopping and the Parts guidance. Manual Freo Mind and mapped-area mopping through the blueprint are now marked community-tested on Freo Z Ultra. Freo Mind remains manual only.
+- Update through HACS, restart Home Assistant and refresh the dashboard. The v0.28.28 voice blueprint is unchanged.
+
 ## v0.28.28 - Freo X Plus trial and Freo Z Ultra testing (card v0.23.18)
 
 ### Freo X Plus

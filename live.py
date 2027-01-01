@@ -1338,7 +1338,8 @@ class LiveStatus:
             return 'Waiting for fresh robot status.'
         if self.active_job_info():
             return 'A cleaning start is already acknowledged or active.'
-        return clean_start_block(self.base, allow_mop_drying=not (x_plus_trial or z_ultra_trial or room_plan))
+        return clean_start_block(self.base, allow_mop_drying=not (x_plus_trial or z_ultra_trial or room_plan),
+                                 product_id=self.profile.product_id)
 
     async def _fresh_clean_start(self, allow_mop_drying):
         self.pending = None
@@ -1346,7 +1347,7 @@ class LiveStatus:
         base = reply.get('base_status') or {}
         if reply.get('result_code') != 1 or not base:
             raise ServiceValidationError('Could not verify fresh robot status. No cleaning started.')
-        reason = clean_start_block(base, allow_mop_drying)
+        reason = clean_start_block(base, allow_mop_drying, product_id=self.profile.product_id)
         if reason:
             raise CleanStartDeferred(reason + ' No cleaning started.')
         return base
@@ -1990,5 +1991,9 @@ class LiveStatus:
                 'last_message':self.last_message,'message_counts':dict(self.message_counts),
                 'decode_errors':self.decode_errors,'reconnects':self.reconnects,
                 'status_requests':self.status_requests,'health':self.connection_health(),'values':self.values(), 'capabilities': self.capability_info(),
-                'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'preferences_enabled':self.preferences_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),'command_subscriptions':sorted(self.control_subscriptions),
+                'controls_enabled':self.controls_enabled,'station_controls_enabled':self.station_controls_enabled,'preferences_enabled':self.preferences_enabled,'error_codes':self.base.get('error_codes',[]),'parallel_tasks':self.base.get('parallel_tasks',[]),
+                'paused_parallel_tasks':self.base.get('paused_parallel_tasks',[]),
+                'parallel_wash_statuses':self.base.get('parallel_wash_statuses',[]),
+                'parallel_task_unknown':bool(self.base.get('parallel_task_unknown')),
+                'command_subscriptions':sorted(self.control_subscriptions),
                 'current_task_readback': {'subscribed': CURRENT_TASK_TOPIC+'/response' in self.control_subscriptions, 'room_count': len(self._robot_job['rooms']) if self._robot_job else 0, 'assignment_source': (self.active_job_info() or {}).get('source')}, 'last_control_result':self.control_last_result, 'robot_settings':{'enabled':self.settings_enabled,'values':dict(self.settings_values),'fields':list(self.settings_fields),'last_success':self.settings_updated,'last_error':self.settings_error}, 'maps_enabled':self.maps_enabled, 'map_room_count':len(self.map_snapshot['rooms']) if self.map_snapshot else 0, 'map_image_available':bool(self.map_png), 'saved_map_count':len(self.saved_maps),'saved_maps_loaded':self.saved_maps_loaded,'map_payload_fields':self.map_field_summary, 'last_map_format':self.last_map_format, 'display_map_subscription':self.display_subscribed, 'display_map_messages':self.display_count, 'display_trajectory_bytes':self.display_trajectory_bytes, 'resets_enabled':self.resets_enabled, 'history_enabled':self.history_enabled, 'local_history_count':len(self.history.records)}

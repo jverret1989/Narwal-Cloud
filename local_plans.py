@@ -397,7 +397,8 @@ class LocalPlans:
                     # A previously deferred busy occurrence retains its original deadline.
                     kind='busy' if plan.get('pending_slot') and (plan.get('last_result') or {}).get('status')=='waiting_busy' else 'connection'
                     await self._defer(plan,slot,now,kind)
-                elif self.live.control_lock.locked() or self.live.active_job_info() or clean_start_block(self.live.base,plan.get('allow_mop_drying',False)):
+                elif self.live.control_lock.locked() or self.live.active_job_info() or clean_start_block(
+                        self.live.base, plan.get('allow_mop_drying', False), product_id=self.live.profile.product_id):
                     await self._defer(plan,slot,now,'busy')
                 else:
                     await self._attempt(plan,slot,scheduled=True)

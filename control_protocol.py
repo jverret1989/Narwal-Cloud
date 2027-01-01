@@ -3,6 +3,7 @@
 Protocol reference: nadavbau/narwal-integration (MIT, Nadav Baumer).
 Flow 2 physical command compatibility has not yet been verified.
 """
+from .cleaning_profile import FLOW2_PRODUCT_ID
 from .live_protocol import fields, unframe, task_code, pb_int, station_activity, base_values
 
 from homeassistant.exceptions import ServiceValidationError
@@ -118,7 +119,7 @@ PAUSED_DOCK_MESSAGE = (
 )
 
 
-def clean_start_block(base, allow_mop_drying=True):
+def clean_start_block(base, allow_mop_drying=True, *, product_id=None):
     """Allow only idle or explicitly reported mop drying for a new clean.
 
     Other commands keep their original idle-only guard. A drying start sends
@@ -141,6 +142,13 @@ def clean_start_block(base, allow_mop_drying=True):
         return 'The robot must be docked before starting.'
     parallel = base.get('parallel_tasks', [])
     washes = base.get('parallel_wash_statuses', [])
+    # Issue #9: the Flow 2 can keep a paused task 19 throughout mop drying.
+    # Never allow an active 19, a paused wash, or an ambiguous task list.
+    if (product_id == FLOW2_PRODUCT_ID and allow_mop_drying and primary_drying
+            and not base.get('parallel_task_unknown') and base.get('parallel_task_paused')
+            and base.get('paused_parallel_tasks') == [19]
+            and parallel in ([14, 19], [19, 14]) and washes == [4]):
+        return None
     if (base.get('parallel_task_unknown') or base.get('parallel_task_paused')
             or any(t not in ((1, 14) if allow_mop_drying else (1,)) for t in parallel)
             or len(washes) != parallel.count(14) or any(w != 4 for w in washes)):

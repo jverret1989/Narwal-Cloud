@@ -109,18 +109,26 @@ def decode_status(topic, data):
         # do not guess their contents or retain their raw bytes.
         out['parallel_tasks'] = []
         out['parallel_wash_statuses'] = []
+        out['paused_parallel_tasks'] = []
         for wire, raw in f.get(32, []):
-            if wire == 2:
-                pf = fields(raw)
-                t = next((v for w,v in pf.get(1, []) if w == 0), None)
-                if any(w == 0 and v == 1 for w,v in pf.get(2, [])):
-                    out['parallel_task_paused'] = True
-                if t == 14:
-                    out['parallel_wash_statuses'].append(next((v for w,v in pf.get(12,[]) if w == 0), None))
-                if t is not None:
-                    out['parallel_tasks'].append(t)
-                elif raw:
-                    out['parallel_task_unknown'] = True
+            if wire != 2:
+                out['parallel_task_unknown'] = True
+                continue
+            pf = fields(raw)
+            tasks, pauses = pf.get(1, []), pf.get(2, [])
+            if (len(tasks) != 1 or tasks[0][0] != 0
+                    or pauses not in ([], [(0, 0)], [(0, 1)])):
+                out['parallel_task_unknown'] = True
+                continue
+            t = tasks[0][1]
+            out['parallel_tasks'].append(t)
+            if pauses == [(0, 1)]:
+                out['parallel_task_paused'] = True
+                out['paused_parallel_tasks'].append(t)
+            if t == 14:
+                wash = pf.get(12, [])
+                out['parallel_wash_statuses'].append(
+                    wash[0][1] if len(wash) == 1 and wash[0][0] == 0 else None)
         # Flow 2 task list (sjmotew/NarwalIntegration docs/PROTOCOL.md).
         # A paused background task must not override an active primary task.
         for wire, raw in f.get(48, []):
