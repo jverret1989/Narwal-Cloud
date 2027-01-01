@@ -44,7 +44,7 @@ def validate_plan(data):
         raise ValueError('Select unique rooms on a valid map')
     mode = data['mode']
     if mode == 'Custom':
-        validate_z_settings(rooms, data.get('custom_settings'), allow_smart=False)
+        validate_z_settings(rooms, data.get('custom_settings'))
         if (any(data.get(k) is not None for k in ('zone','precision','smart_clean','room_preferences'))
                 or data['allow_mop_drying'] or (data['fan'],data['humidity'],data['passes']) != (2,2,1)):
             raise ValueError('Individual rooms cannot use shared options or interrupt drying')
@@ -66,8 +66,8 @@ def validate_plan(data):
         if not rooms or grid is not None or confirmed: raise ValueError('Select rooms or zones')
         for key in ('zone','zone_grid','zone_schedule_confirmed'): data.pop(key,None)
     else:
-        if rooms or mode!='Vacuum and mop' or data.get('room_preferences') is not None:
-            raise ValueError('Zone plans require rectangular zones and vacuum and mop')
+        if rooms or mode not in MODES or data.get('room_preferences') is not None:
+            raise ValueError('Zone plans require rectangular targets and shared settings')
         rects=zone_rectangles(zone)
         if not isinstance(grid,list) or len(grid)!=5 or any(type(v) is not int or abs(v)>2**31-1 for v in grid): raise ValueError('Invalid zone map geometry')
         left,bottom,w,h,rev=grid
@@ -279,8 +279,8 @@ class LocalPlans:
                 snapshot=self.live.map_snapshot
                 unchanged=old and all(old.get(k)==plan.get(k) for k in ('map_id','rooms','zone','zone_grid'))
                 if plan.get('zone') is not None:
-                    if old and not unchanged and plan['zone_schedule_confirmed']:
-                        raise ServiceValidationError('Save changed zones without confirmation, manually test, then confirm again.')
+                    if old and (not unchanged or old['mode'] != plan['mode']) and plan['zone_schedule_confirmed']:
+                        raise ServiceValidationError('Save changed zones or modes without confirmation, test manually, then confirm again.')
                     if not unchanged and (not snapshot or self.live.map_cached or snapshot['map_id']!=plan['map_id'] or (snapshot.get('vector_map') or {}).get('zone_grid')!=plan['zone_grid']):
                         raise ServiceValidationError('Refresh the current map and draw the zone again.')
                     if plan['enabled'] and not plan['zone_schedule_confirmed']:

@@ -1,7 +1,7 @@
 """Experimental one/two-rectangle start, derived from Flow 2 native readback.
 Each rectangle must be within a single unrestricted room.
 """
-from .advanced_protocol import first, blob, MODES
+from .advanced_protocol import first, blob, MODES, mode_parameters
 from .live_protocol import fields, pb_int
 from .map_renderer import grid_pixels, signed32
 
@@ -75,13 +75,24 @@ def zone_rectangles(zone):
 def zone_start_payload(snapshot,rect,expected_grid,mode,fan,humidity,passes):
     rects=zone_rectangles(rect)
     for r in rects: validate_rectangle(snapshot,r,expected_grid)
-    if mode!='Vacuum and mop' or type(fan) is not int or fan not in range(1,6) or type(humidity) is not int or humidity not in range(1,4) or type(passes) is not int or passes not in (1,2):raise ValueError('Unsupported experimental zone preferences')
-    # Retain captured auxiliary parameter values. Only known fan/humidity/pass fields vary.
-    param=b''.join(pb_int(k,v) for k,v in [(1,4),(2,fan),(3,1),(4,humidity),(7,passes),(8,2),(9,1)])
+    if (not isinstance(mode, str) or mode not in MODES
+            or type(passes) is not int or passes not in (1,2)
+            or (mode != 'Mop' and (type(fan) is not int or fan not in range(1,6)))
+            or (mode != 'Vacuum' and (type(humidity) is not int or humidity not in range(1,4)))):
+        raise ValueError('Unsupported experimental zone preferences')
+    cm, task_type = MODES[mode]
+    # Preserve the original Flow 2 combined capture byte for byte. Other
+    # modes use the ordinary fixed room parameters with rectangular targets.
+    if cm == 4:
+        param=b''.join(pb_int(k,v) for k,v in [(1,4),(2,fan),(3,1),(4,humidity),(7,passes),(8,2),(9,1)])
+    else:
+        param = mode_parameters(cm, fan, humidity, passes)
     task=pb_int(1,snapshot['map_id'])
     for order,r in enumerate(rects,1):
         corners,boundary=rectangle_points(r)
         zone=pb_int(1,2)+pb_int(2,order)+b''.join(blob(3,encode_point(p)) for p in corners)+b''.join(blob(4,encode_point(p)) for p in boundary)
         task+=blob(2,blob(1,zone)+blob(2,param)+pb_int(3,order))
-    task+=blob(3,pb_int(1,1))+pb_int(5,4)
+    if cm == 4:
+        task += blob(3, pb_int(1, 1))
+    task += pb_int(5, task_type)
     return blob(1,task)

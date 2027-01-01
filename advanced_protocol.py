@@ -162,7 +162,7 @@ def z_custom_payload(snapshot, rooms, settings):
     return blob(1, body + pb_int(5, 5))
 
 
-def validate_z_settings(rooms, settings, *, allow_smart=True):
+def validate_z_settings(rooms, settings):
     if not 1 <= len(rooms) <= 16 or len(set(rooms)) != len(rooms):
         raise ValueError('Choose 1 to 16 distinct rooms')
     if not isinstance(settings, dict) or set(settings) != {str(r) for r in rooms}:
@@ -170,9 +170,9 @@ def validate_z_settings(rooms, settings, *, allow_smart=True):
     for rid in rooms:
         pref = settings[str(rid)]
         if isinstance(pref, dict) and 'smart' in pref:
-            if (not allow_smart or pref['smart'] is not True or set(pref) != {'mode','smart'}
+            if (pref['smart'] is not True or set(pref) != {'mode','smart'}
                     or not isinstance(pref['mode'], str) or pref['mode'] not in MODES):
-                raise ValueError('Freo Mind requires a manual start and a supported room mode')
+                raise ValueError('Freo Mind requires a supported mode without fixed preferences')
             continue
         if not isinstance(pref, dict) or pref.get('mode') not in ('Vacuum', 'Mop'):
             raise ValueError('Choose Vacuum or Mop for each room')
@@ -183,6 +183,18 @@ def validate_z_settings(rooms, settings, *, allow_smart=True):
             type(pref[k]) is not int or not 1 <= pref[k] <= limit for k, limit in limits.items()
         ):
             raise ValueError('Invalid room preference')
+
+
+def mode_parameters(cm, fan, humidity, passes):
+    # Only include settings for the requested operation.
+    param = pb_int(1, cm)
+    if cm in (2, 4, 5):
+        param += pb_int(2, fan)
+    if cm in (3, 4, 5):
+        param += pb_int(4, humidity)
+    for field in {2:(5,), 3:(6,), 4:(7,), 5:(5,6)}[cm]:
+        param += pb_int(field, passes)
+    return param
 
 
 def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2, passes=1, room_preferences=None, precision=None, smart_clean=None):
@@ -213,10 +225,7 @@ def start_payload(snapshot, rooms=None, mode='Vacuum and mop', fan=2, humidity=2
             param+=pb_int(9,int(smart_clean is True))
             body+=blob(2,blob(1,pb_int(1,1)+pb_int(2,rid))+blob(2,param)+pb_int(3,order))
             continue
-        param=pb_int(1,cm)
-        if cm in (2,4,5): param+=pb_int(2,fan)
-        if cm in (3,4,5): param+=pb_int(4,humidity)
-        for field in {2:(5,),3:(6,),4:(7,),5:(5,6)}[cm]: param+=pb_int(field,passes)
+        param = mode_parameters(cm, fan, humidity, passes)
         body+=blob(2,blob(1,pb_int(1,1)+pb_int(2,rid))+blob(2,param)+pb_int(3,order))
     if custom is not None:
         # TaskOption is nested at task field 3; its field 1 is the candidate AI flag.

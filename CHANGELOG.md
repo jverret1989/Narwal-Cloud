@@ -1,3 +1,9 @@
+## v0.28.30 - Flow 2 zone modes and Freo Z Ultra Freo Mind plans (card v0.23.20)
+
+- **Flow 2** adds Vacuum, Mop and Vacuum then mop alongside Vacuum and mop for one or two zones. Both rectangles share the selected settings. Changing the mode or rectangle requires a fresh manual confirmation before scheduling. Thanks to [@meni123 in #8](https://github.com/jverret1989/Narwal-Cloud/issues/8) for requesting these modes.
+- **Freo Z Ultra** can now save Freo Mind settings per room in Home Assistant plans and schedules. Mix any of the four Freo Mind modes with fixed Vacuum or Mop rooms. Thanks to [@panste13 in #4](https://github.com/jverret1989/Narwal-Cloud/issues/4) for testing manual Freo Mind jobs.
+- **Testing** Both additions are experimental. Restart Home Assistant after updating through HACS and refresh the dashboard. Supervise the first run before enabling a schedule. Please check the actual cleaning mode and boundaries for zones, or room order and the Freo Mind badge for plans.
+
 ## v0.28.29 - Flow 2 drying and Freo Z Ultra testing (card v0.23.19)
 
 - Thanks to [@meni123 in #9](https://github.com/jverret1989/Narwal-Cloud/issues/9#issuecomment-8282177132) for identifying the paused background task. A docked Flow 2 can now request a clean during confirmed mop drying with parallel tasks 14 and 19 when only task 19 is paused. The robot still decides whether to accept the start. Hardware confirmation is pending.

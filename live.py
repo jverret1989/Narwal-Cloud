@@ -1470,9 +1470,6 @@ class LiveStatus:
                 raise ServiceValidationError('Invalid custom room request or dashboard cleaning disabled.')
             from copy import deepcopy
             rooms, custom_settings = list(rooms), deepcopy(custom_settings)
-            if z_ultra_plan and isinstance(custom_settings, dict) and any(
-                    isinstance(p, dict) and 'smart' in p for p in custom_settings.values()):
-                raise ServiceValidationError('Freo Mind is available for manual room starts only.')
             allow_mop_drying = False
         elif area_rooms:
             if (not self.area_rooms_enabled or self.profile.product_id not in ROOM_TRIAL_PRODUCT_IDS
@@ -1538,7 +1535,7 @@ class LiveStatus:
                 if not (x_plus_trial or z_ultra_trial or area_rooms or z_ultra_plan):
                     validate_cleaning(self.profile.cleaning(self.capability_flags), mode, fan, humidity, passes, room_preferences, precision, smart_clean, zone)
                 if zone is not None:
-                    if rooms is not None or room_preferences is not None or precision is not None or smart_clean is not None or not self.profile.has_tanks() or self.capability_flags.get('multi_zone_clean') is False:
+                    if rooms is not None or room_preferences is not None or precision is not None or smart_clean is not None or (needs_water and not self.profile.has_tanks()) or self.capability_flags.get('multi_zone_clean') is False:
                         raise ValueError('Zone cleaning not supported')
                     payload = await self.hass.async_add_executor_job(zone_start_payload,snapshot,zone,expected_grid,mode,fan,humidity,passes)
                 elif custom_settings is None:

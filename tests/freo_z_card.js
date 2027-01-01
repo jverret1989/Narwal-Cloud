@@ -121,6 +121,18 @@ assert(find('Individual · Community tested'));
 find('Run').parent.click();
 assert(!calls.at(-1)[4].includes('Experimental'));
 assert(calls.at(-1)[4].includes('supervise'));
+a.model_profile.cleaning_preferences.freo_mind_plans=true;
+card._planDraft=structuredClone(saved);card._planDraftId='test';card._render();
+find('Freo Mind').click();find('Vacuum then mop').click();find('Save plan').click();
+const mixed=calls.at(-1)[3].params.plan;
+assert.deepEqual(mixed.custom_settings[2],{mode:'Vacuum then mop',smart:true});
+assert.deepEqual(mixed.custom_settings[1],saved.custom_settings[1]);
+card._planDraft=null;card._planDraftId=null;a.local_plans=[{...mixed,id:'test'}];card._render();
+assert(find('Kitchen · Vacuum then mop · Freo Mind'));
+card._planDraft=structuredClone(mixed);card._planDraftId='test';card._render();
+find('Save plan').click();
+assert.deepEqual(calls.at(-1)[3].params.plan.custom_settings,mixed.custom_settings);
+card._planDraftId=null;
 a.local_plans=[];
 card._planDraft=null;card._tab='clean';a.local_plans_enabled=false;
 a.freo_z_custom_rooms_supported=true;
@@ -225,4 +237,24 @@ assert(calls.at(-1)[4].includes('Kitchen'));
 card._hass.states['vacuum.test'].attributes.freo_x_plus_start_block='Busy';
 card._render();
 assert(find('Vacuum one room').disabled);
+const modes=['Vacuum','Mop','Vacuum then mop','Vacuum and mop'];
+card._hass.states['vacuum.test']={state:'docked',attributes:{
+  robot_activity:'Idle',station_contact:'Docked',data_freshness:'Fresh',map_id:1,
+  local_plans_enabled:true,maps_enabled:true,clean_start_block_reason:null,
+  model_profile:{room_cleaning_modes:modes,cleaning_preferences:{name:'Flow 2',
+    configured_cleaning:true,zone:true,zone_modes:modes,modes,fan:[[2,'Standard']],
+    humidity:[[2,'Standard']],passes:[[1,'1×'],[2,'2×'],[3,'3×']]}}}};
+card._hass.states['image.map'].attributes.vector_map={zone_grid:[0,0,48,32,1]};
+card._vector=()=>null;card._render();find('Zones').parent.click();
+card._zone=[2,2,14,14];card._preferencesOpen=true;card._render();
+for(const mode of modes){
+  find(mode).parent.click();find('Start zone').click();
+  const {command,params}=calls.at(-1)[3];
+  assert.equal(command,'clean_zone');assert.equal(params.mode,mode);
+  assert.equal('fan' in params,mode!=='Mop');
+  assert.equal('humidity' in params,mode!=='Vacuum');
+  assert(!find('3×'));
+}
+find('Mop').parent.click();find('Save zone as plan').click();
+assert.equal(card._planDraft.mode,'Mop');
 console.log('Freo X Plus, X Ultra, Z Ultra and Flow 2 card checks passed');

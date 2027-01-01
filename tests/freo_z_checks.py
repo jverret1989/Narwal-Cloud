@@ -297,7 +297,55 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
     async def test_x_rejects_individual_schedule(self):
         await self._plan_schedule(FREO_X_ULTRA_PRODUCT_ID, individual=True)
 
-    async def _plan_schedule(self,product,individual=False,manual=False,drying=None):
+    async def test_mixed_mind_plans(self):
+        for manual in (False,True):
+            await self._plan_schedule(FREO_Z_ULTRA_PRODUCT_ID,individual=True,manual=manual,smart=True)
+        await self._plan_schedule(FREO_X_ULTRA_PRODUCT_ID,individual=True,smart=True)
+
+    def zone_fixture(self):
+        import zlib
+        from integration.live_protocol import encode_varint
+        from integration.advanced_protocol import blob
+        from integration.zone_protocol import zone_grid
+        self.map.update(format=3,left=0,bottom=0,width=48,height=32,map_revision=1,
+                        grid=zlib.compress(blob(1,encode_varint(8<<8)*(48*32))))
+        grid=zone_grid(self.map)
+        self.map["vector_map"]={"zone_grid":grid}
+        self.live.map_cached=False
+        self.live.hass.async_add_executor_job=AsyncMock(side_effect=lambda fn,*args:fn(*args))
+        return grid
+
+    async def test_zone_modes(self):
+        from integration.live_protocol import fields
+        from integration.advanced_protocol import first
+        for mode,task_type,expected in [
+            ("Vacuum",1,{1:2,2:3,5:2}),("Mop",2,{1:3,4:2,6:2}),
+            ("Vacuum then mop",3,{1:5,2:3,4:2,5:2,6:2}),
+            ("Vacuum and mop",4,{1:4,2:3,3:1,4:2,7:2,8:2,9:1})]:
+            self.robot(FLOW2_PRODUCT_ID,enabled=False)
+            params=dict(map_id=7,zone=[[2,2,14,14],[20,2,32,14]],grid=self.zone_fixture(),
+                        mode=mode,passes=2,experimental_confirmed=True)
+            if mode!="Mop": params["fan"]=3
+            if mode!="Vacuum":
+                params["humidity"]=2
+                with self.assertRaises(HAError):
+                    await self.vacuum.async_send_command("clean_zone",params)
+                self.live.profile.tank_codes_observed.update(("clean_water_tank_code","dirty_water_tank_code"))
+            for invalid in (dict(passes=3),dict(grid=[0,0,48,32,99]),dict(zone=[2,2,60,60])):
+                with self.assertRaises(HAError):
+                    await self.vacuum.async_send_command("clean_zone",{**params,**invalid})
+            self.assertFalse(self.writes())
+            await self.vacuum.async_send_command("clean_zone",params)
+            payload,=self.writes()
+            task=fields(first(fields(payload),1,2))
+            self.assertEqual(first(task,5),task_type)
+            self.assertEqual(len(task[2]),2)
+            for wire,entry in task[2]:
+                param=fields(first(fields(entry),2,2))
+                self.assertEqual({k:first(param,k) for k in param},expected)
+            await self._plan_schedule(FLOW2_PRODUCT_ID,zone_mode=mode)
+
+    async def _plan_schedule(self,product,individual=False,manual=False,drying=None,smart=False,zone_mode=None):
         from integration.advanced_protocol import z_custom_payload
         from datetime import datetime, timedelta, timezone
         from integration import local_plans
@@ -317,7 +365,11 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
                     passes=2,days=[start.weekday()],time="09:01",enabled=True)
         with patch.object(local_plans, "dt_util") as clock:
             clock.now.return_value = clock.utcnow.return_value = start
-            if drying is not None:
+            if zone_mode:
+                live.profile.tank_codes_observed.update(("clean_water_tank_code","dirty_water_tank_code"))
+                plan.update(rooms=[],zone=[2,2,14,14],zone_grid=self.zone_fixture(),
+                            zone_schedule_confirmed=True,allow_mop_drying=False,mode=zone_mode)
+            elif drying is not None:
                 self.base.update(self.drying_status())
                 plan["allow_mop_drying"] = drying
             else:
@@ -327,6 +379,7 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             if individual:
                 settings = {"9":dict(mode="Vacuum",fan=3,passes=3,coverage=2),
                             "8":dict(mode="Mop",humidity=2,passes=1,coverage=1)}
+                if smart: settings["9"]={"mode":"Vacuum then mop","smart":True}
                 plan.update(mode="Custom",custom_settings=settings,passes=1,enabled=not manual)
                 if product == FREO_X_ULTRA_PRODUCT_ID:
                     with self.assertRaises(HAError):
@@ -335,11 +388,15 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
                     return
                 self.assertEqual(live.profile.cleaning()["custom_rooms"]["passes"][-1][0],3)
                 for bad in (dict(mode="Vacuum"),dict(allow_mop_drying=True),dict(custom_settings={}),
-                            dict(custom_settings={**settings,"9":{"mode":"Vacuum","smart":True}}),
+                            dict(custom_settings={**settings,"9":{"mode":"Vacuum","smart":True,"fan":2}}),
                             dict(custom_settings={**settings,"9":{**settings["9"],"coverage":3}})):
                     with self.assertRaises(HAError):
                         await plans.command("save_plan", {"plan": {**plan,**bad}})
             await plans.command("save_plan", {"plan": plan})
+            if zone_mode:
+                different="Mop" if zone_mode=="Vacuum" else "Vacuum"
+                with self.assertRaises(HAError):
+                    await plans.command("save_plan",{"id":next(iter(plans.plans)),"plan":{**plan,"mode":different}})
             if individual:
                 plans.store.async_load = AsyncMock(return_value={"plans":list(plans.plans.values())})
                 plans.plans = {}
@@ -357,6 +414,9 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
             await plans.tick(due)
             await plans.tick(due)
             expected = z_custom_payload(self.map,[9,8],settings) if individual else start_payload(self.map,[9,8],"Vacuum",2,2,2)
+            if zone_mode:
+                from integration.zone_protocol import zone_start_payload
+                expected=zone_start_payload(self.map,plan["zone"],plan["zone_grid"],zone_mode,2,2,2)
             self.assertEqual(self.writes(), [] if drying is False else [expected])
 
     @staticmethod
@@ -478,7 +538,8 @@ class FreoZChecks(unittest.IsolatedAsyncioTestCase):
         profile = self.live.profile.cleaning()
         self.assertCountEqual(profile["community_tested"],
                               ["room_cleaning", "area_cleaning", "custom_rooms", "scheduled_cleaning", "mop_area", "freo_mind"])
-        self.assertEqual(profile["experimental"], [])
+        self.assertEqual(profile["experimental"], ["freo_mind_plans"])
+        self.assertTrue(profile["freo_mind_plans"])
         self.assertFalse(profile["configured_cleaning"])
         self.robot(FREO_X_ULTRA_PRODUCT_ID)
         self.assertNotIn("custom_rooms", self.live.profile.cleaning().get("community_tested", []))

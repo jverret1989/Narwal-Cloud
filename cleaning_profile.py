@@ -7,6 +7,7 @@ verified mappings before configured cleaning starts are enabled.
 from copy import deepcopy
 
 FLOW2_PRODUCT_ID = 'iSuVlI1If2'
+FLOW2_MODES = ('Vacuum and mop', 'Vacuum then mop', 'Vacuum', 'Mop')
 FREO_X_PLUS_PRODUCT_ID = '3rIGshGNAj'
 STREAM_PRODUCT_IDS = frozenset({FLOW2_PRODUCT_ID, FREO_X_PLUS_PRODUCT_ID})
 FREO_X_ULTRA_PRODUCT_ID = 'EHf6cRNRGT'
@@ -37,12 +38,12 @@ PROFILES = {
     FLOW2_PRODUCT_ID: {
         'name': 'Flow 2', 'status': 'development-tested',
         'configured_cleaning': True,
-        'modes': ['Vacuum and mop', 'Vacuum then mop', 'Vacuum', 'Mop'],
+        'modes': list(FLOW2_MODES),
         'fan': [[1, 'Noise Reduction'], [2, 'Standard'], [3, 'Turbo'], [4, 'Max']],
         'humidity': [[1, 'Slightly dry'], [2, 'Standard'], [3, 'High']],
         'passes': [[1, '1×'], [2, '2×'], [3, '3×']],
         'precision': [[1, 'Standard'], [2, 'Intensive']],
-        'individual_rooms': True, 'zone': True, 'smart_clean': True,
+        'individual_rooms': True, 'zone': True, 'zone_modes': list(FLOW2_MODES), 'smart_clean': True,
         'legacy_fan_codes': [5],
         'experimental': ['precision', 'three_cycles', 'zone', 'smart_clean'],
     },
@@ -67,7 +68,8 @@ PROFILES[FREO_Z_ULTRA_PRODUCT_ID] = {
     'community_tested': ['room_cleaning', 'area_cleaning', 'custom_rooms', 'scheduled_cleaning',
                          'mop_area', 'freo_mind'],
     'freo_mind_modes': list(X_ULTRA_ROOM_MODES),
-    'experimental': [],
+    'freo_mind_plans': True,
+    'experimental': ['freo_mind_plans'],
 }
 
 
@@ -86,6 +88,7 @@ def cleaning_profile(product_id, flags=None):
                       experimental=['freo_z_ultra_room_trial'])
     if (flags or {}).get('multi_zone_clean') is False:
         result['zone'] = False
+        result['zone_modes'] = []
     return result
 
 
@@ -101,8 +104,11 @@ def validate_cleaning(profile, mode, fan, humidity, passes, room_preferences=Non
         raise ValueError('Configured cleaning is not verified for this robot model')
     if mode not in profile['modes']:
         raise ValueError('Cleaning mode unavailable for this robot model')
-    if zone is not None and not profile['zone']:
+    if zone is not None and (not profile['zone'] or mode not in profile.get('zone_modes', ())):
         raise ValueError('Zone cleaning unavailable for this robot model')
+    if zone is not None and (passes not in (1, 2) or any(
+            value is not None for value in (room_preferences, precision, smart_clean))):
+        raise ValueError('Zones require shared settings and one or two passes')
     if room_preferences is not None and not profile['individual_rooms']:
         raise ValueError('Individual room preferences unavailable for this robot model')
     if smart_clean is not None and not profile['smart_clean']:
